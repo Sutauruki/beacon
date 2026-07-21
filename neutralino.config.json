@@ -1,0 +1,50 @@
+{
+  "applicationId": "js.neutralino.vitetsreact",
+  "version": "1.0.0",
+  "defaultMode": "window",
+  "documentRoot": "/vite-src/dist/",
+  "url": "/",
+  "port": 32100,
+  "enableServer": true,
+  "enableNativeAPI": true,
+  "enableExtensions": true,
+  "nativeAllowList": [
+    "app.*",
+    "filesystem.readDirectory",
+    "os.spawnProcess",
+    "os.updateSpawnedProcess"
+  ],
+  "singlePageServe": true,
+  "extensions": {
+    "apis": {
+      "beacon.server": {
+        "exec": "${NL_PATH}/bin/server-win-x64.exe"
+      }
+    }
+  },
+  "modes": {
+    "window": {
+      "title": "beacon",
+      "width": 800,
+      "height": 500,
+      "minWidth": 800,
+      "minHeight": 400,
+      "icon": "/vite-src/public/neutralino.png",
+      "enableInspector": true
+    }
+  },
+  "cli": {
+    "binaryName": "beacon",
+    "resourcesPath": "/vite-src/dist/",
+    "extensionsPath": "/extensions/",
+    "frontendLibrary": {
+      "patchFile": "/vite-src/index.html",
+      "devUrl": "http://localhost:5173",
+      "projectPath": "/vite-src/",
+      "initCommand": "npm install",
+      "devCommand": "npm run dev",
+      "buildCommand": "npm run build"
+    },
+    "binaryVersion": "6.8.0"
+  }
+}

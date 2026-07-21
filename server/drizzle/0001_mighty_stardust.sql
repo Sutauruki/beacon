@@ -1,0 +1,1 @@
+ALTER TABLE `traffic_log_snapshots` ADD `bytes_transferred` integer DEFAULT 0 NOT NULL;
