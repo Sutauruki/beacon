@@ -14,6 +14,58 @@ type View =
 export default function App() {
   const [view, setView] = useState<View>({ screen: "list" });
   const [banner, setBanner] = useState<string | null>(null);
+  // Separate from `banner` on purpose: this one never auto-dismisses.
+  // If startServer() couldn't launch the backend at all (broken slim
+  // install, antivirus quarantine, etc.), nothing in the app will work
+  // until that's fixed, so this shouldn't disappear after 5 seconds like
+  // a transient WS blip does.
+  const [setupError, setSetupError] = useState<string | null>(null);
+
+  // Cold start isn't instant: node.exe has to boot, load better-sqlite3,
+  // run migrations, check/spawn cloudflared, THEN start listening. That
+  // gap used to be invisible -- the dashboard rendered immediately,
+  // hammered a dead backend with fetches, and looked broken. Poll until
+  // the backend actually answers, and show a real "starting up" screen
+  // in the meantime instead of a wall of console errors under a blank UI.
+  const [serverReady, setServerReady] = useState(false);
+  const [startupMs, setStartupMs] = useState(0);
+
+  useEffect(() => {
+    function handleLaunchError(e: Event) {
+      setSetupError((e as CustomEvent<string>).detail);
+    }
+    window.addEventListener("beacon:launch-error", handleLaunchError);
+    return () =>
+      window.removeEventListener("beacon:launch-error", handleLaunchError);
+  }, []);
+
+  useEffect(() => {
+    if (setupError) return; // already known broken, no point polling
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const startedAt = Date.now();
+
+    async function probe() {
+      if (cancelled) return;
+      try {
+        const res = await fetch("http://localhost:4000/tunnels");
+        if (res.ok) {
+          setServerReady(true);
+          return;
+        }
+      } catch {
+        // Not up yet -- expected during cold start, keep polling.
+      }
+      setStartupMs(Date.now() - startedAt);
+      timer = setTimeout(probe, 500);
+    }
+
+    probe();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [setupError]);
 
   useTunnelSocket({
     onError: (_id, message) => {
@@ -40,6 +92,38 @@ export default function App() {
       window.removeEventListener("online", handleOnline);
     };
   }, []);
+
+  if (setupError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-lg">
+        <div className="max-w-md text-center">
+          <p className="font-headline-sm text-headline-sm text-on-surface mb-sm">
+            Beacon couldn't start
+          </p>
+          <p className="font-body-sm text-on-surface-variant">{setupError}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!serverReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-lg">
+        <div className="max-w-md text-center">
+          <p className="font-headline-sm text-headline-sm text-on-surface mb-sm">
+            Starting Beacon…
+          </p>
+          <p className="font-body-sm text-on-surface-variant">
+            {startupMs < 8000
+              ? "Getting the local server up and running."
+              : startupMs < 20000
+                ? "Still starting up — this can take a few extra seconds on first launch."
+                : "This is taking longer than usual. If it doesn't finish soon, check the server logs or try restarting Beacon."}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>

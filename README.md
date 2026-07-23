@@ -1,47 +1,119 @@
-# Neutralinojs + Vite + React + Typescript
-A simple [React](https://react.dev/) template for building [Neutralinojs](https://neutralino.js.org/) apps with [Vite](https://vitejs.dev/) as bundler and [Typescript](https://www.typescriptlang.org/)
+<div align="center">
 
-This package still uses **React SWC**. For a version using **React compiler** check out our other Template [Neutralino Vite React Compiler TS](https://github.com/Cloudwerk/neutralino-vite-react-compiler-ts)
+# Beacon
 
-## How to set up
-### Prerequisites
-All prerequisites of Neutralino, Vite, React and Typescript apply. You should have Neutralinojs CLI installed.
-### Setup with Neutralino CLI
-Create a new Neutralinojs project with this template with the following command:
-1. `neu create myapp --template Cloudwerk/neutralinojs-vite-react-ts`
-2. `cd myapp`
-3. Create a `.env` file with the content `VITE_GLOBAL_URL=http://localhost:3000/`
-### Manual Setup (with Neutralino CLI)
-1. Clone this repository
-2. Adjust the `modes.window.title` and `cli.binaryName` to your desired Application Name inside the `neutralino.config.json` file
-3. Open a Terminal inside the repos root
-4. run `neu update`
-5. run `cd vite-src`
-6. Adjust the `name` property to your desired Application Name inside the `package.json` file
-7. Create a `.env` file with the content `VITE_GLOBAL_URL=http://localhost:3000/`
-8. run `npm install`
+**A local-first GUI for tunneling localhost to the internet — free, open source, no account required.**
 
-## Apps using this Template
-- [TTS WebUI Ignition](https://github.com/rsxdalv/tts-webui-ignition), Desktop App for TTS WebUI
+[![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-red)](https://github.com/sponsors/Sutauruki)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)](#installation)
 
-## Known Issues
-None :)
+</div>
 
-## How to develop
+---
 
-Start the React development server and Neutralinojs app:
+Beacon wraps [cloudflared](https://github.com/cloudflare/cloudflared) Quick Tunnels in a real desktop dashboard: spin up a public URL for anything running on your machine, watch live traffic as it happens, and see exactly what's hitting your server — without paying for a service that does the same thing.
 
-```bash
-neu run
+<!-- ![Beacon screenshot](./docs/screenshot.png) -->
+*(screenshot coming soon)*
+
+## Why
+
+Tools like ngrok are great, but the useful parts — a dashboard, request history, traffic analytics — are usually gated behind a paid plan or an account you have to manage. Cloudflare's `cloudflared` already gives you free, no-signup tunnels; it just doesn't give you anywhere to *see* them. Beacon is the missing dashboard: entirely local, no telemetry, no account, no subscription.
+
+## Features
+
+- **One-click tunnels** — spin up a Cloudflare Quick Tunnel for any local port, no Cloudflare account needed
+- **Live traffic view** — see requests hit your tunnel in real time over a WebSocket feed, with automatic polling fallback if the socket drops
+- **Full WebSocket support** — the reverse proxy handles `Upgrade` requests properly, so tunneling a dev server with HMR (Next.js, Vite, etc.) just works
+- **History and analytics** — every tunnel's traffic is logged, rolled up over time, and kept queryable long after the tunnel itself is closed
+- **Snapshot on stop** — closing a tunnel freezes its last 500 requests for reference instead of losing them
+- **Runs as a real desktop app** — packaged with [Neutralino.js](https://neutralino.js.org/), not a browser tab you have to keep open
+- **No system Node.js required** — ships its own portable runtime
+
+## Installation
+
+**[Download the latest release](https://github.com/Sutauruki/beacon/releases)** — two options:
+
+- **`Beacon-Setup-*.exe`** (~2.6 MB) — the standard installer. Downloads its Node.js runtime and dependencies on first run, then works fully offline.
+- **`beacon-slim.zip`** — same as above without the installer wrapper. Unzip anywhere, run `bootstrap.ps1` once, then launch `beacon-win_x64.exe`.
+
+Windows only for now — see [Roadmap](#roadmap).
+
+## Building from source
+
+**Prerequisites:** Node.js ≥ 20, [Neutralino CLI](https://neutralino.js.org/) (`npm install -g @neutralinojs/neu`), PowerShell 5.1+ (built into Windows). Inno Setup 6+ if you want to build the installer specifically.
+
+```powershell
+git clone https://github.com/Sutauruki/beacon.git
+cd beacon
+cd server && npm install && cd ..
+cd vite-src && npm install && cd ..
 ```
 
-## How to bundle the app
+**Development** (hot reload, runs backend + frontend together):
+```powershell
+cd vite-src
+npm run dev2
+```
 
-Trigger a new React build and create the application bundle with the following command:
-```bash
+**Full portable build** (bundles everything, no internet needed after building — see [PACKAGING.md](./PACKAGING.md) for the full breakdown):
+```powershell
+.\build-portable.ps1 -Clean
 neu build
 ```
 
+**Slim installer build**:
+```powershell
+npm run build:installer
+```
+
+See [PACKAGING.md](./PACKAGING.md) for the full architecture behind both build paths, why they're structured the way they are, and known limitations.
+
+## Tech stack
+
+| Layer | Tech |
+|---|---|
+| Backend | [Fastify](https://fastify.dev/), TypeScript |
+| Database | SQLite via [Drizzle ORM](https://orm.drizzle.team/) |
+| Frontend | React, Vite, [Recharts](https://recharts.org/) |
+| Desktop shell | [Neutralino.js](https://neutralino.js.org/) |
+| Tunneling | [cloudflared](https://github.com/cloudflare/cloudflared) Quick Tunnels |
+
+## Project structure
+
+```
+beacon/
+├── server/              Fastify backend (TypeScript)
+│   ├── src/
+│   │   ├── cloudflared/ Downloads and manages the cloudflared binary
+│   │   ├── db/          Drizzle schema, client, migrations
+│   │   ├── proxy/       Reverse proxy (HTTP + WebSocket)
+│   │   ├── tunnels/     Tunnel lifecycle management
+│   │   ├── ws/          Live traffic broadcast to the frontend
+│   │   └── jobs/        Traffic log rollup job
+│   └── drizzle/         SQL migrations
+├── vite-src/             React frontend + Neutralino entry point
+│   └── src/
+├── installer/            Slim installer build scripts (Inno Setup)
+├── build-portable.ps1    Full portable build
+└── neutralino.config.json
+```
+
+## Roadmap
+
+- [ ] macOS / Linux support (currently Windows-only — portable Node runtime and `cloudflared` binary handling are Windows-specific right now)
+- [ ] Custom domains for tunnels (beyond Cloudflare's random `trycloudflare.com` URLs)
+- [ ] Request replay from history
+
+## Contributing
+
+Issues and PRs welcome. This is a young project — if something's broken or missing, opening an issue is genuinely useful, not a bother.
+
+## Support
+
+Beacon is free and will stay free. If it's useful to you, [sponsoring on GitHub](https://github.com/sponsors/Sutauruki) helps justify the time that goes into it — no pressure either way.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](./LICENSE)

@@ -4,24 +4,27 @@
     Downloads and sets up portable Node.js runtime for Beacon
 
 .DESCRIPTION
-    Downloads Node.js runtime (v20.11.0 LTS) as a standalone archive and extracts it
-    to the root directory as ./node/ folder. This enables Beacon to run without
-    requiring a system-wide Node.js installation.
+    Downloads Node.js runtime (v24.18.0 LTS) as a standalone archive and extracts it
+    to ./runtime/node/ so Beacon can run without requiring a system-wide Node.js
+    installation. Pinned to match whatever Node builds server/node_modules on
+    this machine -- native modules like better-sqlite3 ship ABI-specific
+    binaries, so this version MUST track server/'s actual Node version (check
+    with `node -v`), not an arbitrary LTS pin.
 
     Supports: Windows, macOS, Linux (from any platform)
 
 .PARAMETER NodeVersion
-    Node.js version to download (default: 20.11.0)
+    Node.js version to download (default: 24.18.0)
 
 .PARAMETER Force
-    Re-download even if ./node already exists
+    Re-download even if runtime/node already exists and matches NodeVersion
 
 .EXAMPLE
     .\setup-node-runtime.ps1
     .\setup-node-runtime.ps1 -Force
 #>
 param(
-    [string]$NodeVersion = "20.11.0",
+    [string]$NodeVersion = "24.18.0",
     [switch]$Force
 )
 
@@ -44,38 +47,52 @@ function Write-Error {
     exit 1
 }
 
-$nodeDir = Join-Path $scriptDir "node"
+$nodeDir = Join-Path $scriptDir "runtime\node"
+$nodeExePath = Join-Path $nodeDir "node.exe"
 
-# Check if already installed
-if ((Test-Path $nodeDir) -and -not $Force) {
-    Write-Success "Node.js runtime already exists at $nodeDir"
-    Write-Host "Run with -Force to re-download"
-    exit 0
+# Check if already installed AND matches the requested version. Checking
+# existence alone caused exactly the bug that led here: runtime/node stuck
+# on an old pinned version, silently never redownloaded on -Clean rebuilds,
+# while server/node_modules' native bindings expected the new one.
+if ((Test-Path $nodeExePath) -and -not $Force) {
+    $installedVersion = (& $nodeExePath -v) -replace "^v", ""
+    if ($installedVersion -eq $NodeVersion) {
+        Write-Success "Node.js v$NodeVersion already installed at $nodeDir"
+        exit 0
+    }
+    Write-Host "Installed Node.js is v$installedVersion, but v$NodeVersion is required -- redownloading."
 }
 
-# Determine platform and URL
-$osType = [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
-$arch = [System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLower()
+# Determine platform and arch. [System.Runtime.InteropServices.RuntimeInformation]
+# is a PowerShell 7+ (pwsh, .NET Core) API -- under Windows PowerShell 5.1
+# (powershell.exe, .NET Framework) it silently resolves to $null instead of
+# throwing, so use environment variables / automatic variables instead,
+# which behave consistently across both editions.
+if ($env:OS -eq "Windows_NT") {
+    $platform = "win"
+    $rawArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    $arch = switch ($rawArch) {
+        "AMD64"   { "x64" }
+        "ARM64"   { "arm64" }
+        default   { $rawArch.ToLower() }
+    }
+    $osType = "Windows"
+} elseif ($IsMacOS) {
+    $platform = "darwin"
+    $arch = if ((uname -m) -eq "arm64") { "arm64" } else { "x64" }
+    $osType = "Darwin"
+} elseif ($IsLinux) {
+    $platform = "linux"
+    $arch = if ((uname -m) -eq "aarch64") { "arm64" } else { "x64" }
+    $osType = "Linux"
+} else {
+    Write-Error "Unsupported platform"
+}
 
 Write-Step "Detecting platform: $osType ($arch)"
-
-if ($osType -match "Windows") {
-    $platform = "win"
-} elseif ($osType -match "Linux") {
-    $platform = "linux"
-} elseif ($osType -match "Darwin") {
-    $platform = "darwin"
-} else {
-    Write-Error "Unsupported OS: $osType"
-}
-
-# Map architecture
-if ($arch -eq "x64") {
-    $archSuffix = "x64"
-} elseif ($arch -eq "arm64") {
-    $archSuffix = "arm64"
-} else {
-    Write-Error "Unsupported architecture: $arch"
+$archSuffix = $arch
+if ($archSuffix -ne "x64" -and $archSuffix -ne "arm64") {
+    Write-Error "Unsupported architecture: $archSuffix"
 }
 
 $filename = "node-v$NodeVersion-$platform-$archSuffix"

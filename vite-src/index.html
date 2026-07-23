@@ -5,6 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Beacon</title>
 
+    <!-- Defines window.NL_PORT / NL_TOKEN / NL_PATH etc. before main.tsx runs.
+         Neutralino's internal server generates this dynamically -- it isn't
+         a real file on disk.
+         Must be dot-relative ("./..."), not root-relative ("/...") --
+         Neutralino's cli.frontendLibrary.patchFile mechanism specifically
+         looks for "./__neutralino_globals.js" and rewrites it to an
+         absolute http://localhost:<port>/... URL while `neu run` is active
+         (reverted on window close), since in that mode the page is served
+         by Vite's own dev server, not Neutralino's. A root-relative path
+         doesn't get matched/rewritten, so NL_PORT/NL_TOKEN never resolve
+         under `neu run` -- this is what caused NE_CL_IVCTOKN there, even
+         though the same relative path resolves correctly as-is once
+         packaged (Neutralino serves the page itself in that case).
+         Must be a plain script (no type="module"), so it runs
+         synchronously during parsing, before the deferred module script
+         below. -->
+    <script src="http://localhost:32100/__neutralino_globals.js"></script>
+
     <link
       href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
       rel="stylesheet"

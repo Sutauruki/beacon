@@ -1,4 +1,5 @@
 import http from "http";
+import net from "net";
 import geoip from "geoip-lite";
 import { db, trafficLogs } from "../db/client";
 import { broadcast } from "../ws/broadcaster";
@@ -107,6 +108,47 @@ export function startProxy(tunnelId: string, localPort: number): number {
       console.error(`Proxy server error for tunnel ${tunnelId}:`, err.message);
     }
     proxies.delete(tunnelId);
+  });
+
+  // WebSocket / Upgrade traffic doesn't go through the request/response
+  // path above at all — it needs a raw socket pipe. Without this handler,
+  // any WS handshake (dev-server HMR, chat features, etc. in whatever's
+  // being tunneled) has nowhere to go, and the resulting malformed traffic
+  // is what surfaces upstream as "Parse Error: Expected HTTP/, RTSP/ or
+  // ICE/" — Node's HTTP client parser choking on non-HTTP-response bytes.
+  server.on("upgrade", (req, clientSocket, head) => {
+    const attemptUpgrade = (host: string, isRetry: boolean) => {
+      const proxySocket = net.connect(localPort, host, () => {
+        const headerLines = Object.entries(req.headers)
+          .flatMap(([key, value]) =>
+            Array.isArray(value)
+              ? value.map((v) => `${key}: ${v}`)
+              : [`${key}: ${value}`],
+          )
+          .join("\r\n");
+        proxySocket.write(
+          `${req.method} ${req.url} HTTP/1.1\r\n${headerLines}\r\n\r\n`,
+        );
+        if (head?.length) proxySocket.write(head);
+        proxySocket.pipe(clientSocket);
+        clientSocket.pipe(proxySocket);
+      });
+
+      proxySocket.on("error", (err: NodeJS.ErrnoException) => {
+        // Same IPv4/IPv6 fallback reasoning as the request path above.
+        if (!isRetry && err.code === "ECONNREFUSED") {
+          attemptUpgrade("::1", true);
+          return;
+        }
+        console.error(
+          `Proxy upgrade error for tunnel ${tunnelId}:`,
+          err.message,
+        );
+        clientSocket.destroy();
+      });
+    };
+
+    attemptUpgrade("127.0.0.1", false);
   });
 
   server.listen(proxyPort, "127.0.0.1", () => {

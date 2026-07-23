@@ -7,21 +7,15 @@
   "port": 32100,
   "enableServer": true,
   "enableNativeAPI": true,
-  "enableExtensions": true,
+  "enableExtensions": false,
   "nativeAllowList": [
     "app.*",
     "filesystem.readDirectory",
+    "filesystem.getStats",
     "os.spawnProcess",
     "os.updateSpawnedProcess"
   ],
   "singlePageServe": true,
-  "extensions": {
-    "apis": {
-      "beacon.server": {
-        "exec": "${NL_PATH}/bin/server-win-x64.exe"
-      }
-    }
-  },
   "modes": {
     "window": {
       "title": "beacon",
@@ -29,21 +23,23 @@
       "height": 500,
       "minWidth": 800,
       "minHeight": 400,
-      "icon": "/vite-src/public/neutralino.png",
-      "enableInspector": true
+      "icon": "/vite-src/public/icon.png",
+      "enableInspector": true,
+      "exitProcessOnClose": false
     }
   },
   "cli": {
     "binaryName": "beacon",
     "resourcesPath": "/vite-src/dist/",
     "extensionsPath": "/extensions/",
+    "copyItems": ["/runtime"],
     "frontendLibrary": {
       "patchFile": "/vite-src/index.html",
       "devUrl": "http://localhost:5173",
       "projectPath": "/vite-src/",
       "initCommand": "npm install",
       "devCommand": "npm run dev",
-      "buildCommand": "npm run build"
+      "buildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File ../installer/build-cmd-wrapper.ps1"
     },
     "binaryVersion": "6.8.0"
   }

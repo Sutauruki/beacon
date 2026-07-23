@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     allowedHosts: [
-      "upgrading-essentially-beautiful-charlotte.trycloudflare.com",
+      "",
     ],
   },
 });

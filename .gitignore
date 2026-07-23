@@ -4,6 +4,10 @@
 # Neutralinojs binaries and builds
 /bin
 /dist
+/runtime
+
+# Installer build artifacts
+/installer/*.exe
 
 # Neutralinojs client (minified)
 neutralino.js
@@ -48,6 +52,7 @@ package-lock.json
 
 *.md
 !README.md
+!PACKAGING.md
 
 *.zip
 
