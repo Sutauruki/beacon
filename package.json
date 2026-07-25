@@ -1,5 +1,6 @@
 {
   "scripts": {
+    "postinstall": "npm install --prefix server && npm install --prefix vite-src",
     "build:installer": "node installer/build.mjs"
   },
   "dependencies": {

@@ -47,9 +47,9 @@ Windows only for now — see [Roadmap](#roadmap).
 ```powershell
 git clone https://github.com/Sutauruki/beacon.git
 cd beacon
-cd server && npm install && cd ..
-cd vite-src && npm install && cd ..
+npm install
 ```
+`npm install` at the repo root also installs `server/` and `vite-src/`'s dependencies automatically (via the root `postinstall` script) -- no need to `cd` into each separately.
 
 **Development** (hot reload, runs backend + frontend together):
 ```powershell
