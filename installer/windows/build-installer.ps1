@@ -79,7 +79,7 @@ if ($LASTEXITCODE -ne 0) { Write-Error "Inno Setup compilation failed" }
 Pop-Location
 
 Write-Success "Installer built!"
-$installer = Get-ChildItem "$scriptDir\..\dist\Beacon-Setup-*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$installer = Get-ChildItem "$scriptDir\..\..\dist\Beacon-Setup-*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if ($installer) {
     $size = "{0:N1} MB" -f ($installer.Length / 1MB)
     Write-Host "  $($installer.Name) - $size"

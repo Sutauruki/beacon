@@ -7,12 +7,11 @@
 # neutralino.config.json's frontendLibrary.projectPath), NOT this script's
 # own location -- so ".\build-portable.ps1" resolved to
 # vite-src\build-portable.ps1, which doesn't exist. Anchor on $PSScriptRoot
-# instead: this file lives in installer/, build-portable.ps1 is one level
-# up at the repo root.
+# instead: this file and build-portable.ps1 both live in installer/windows/.
 $ErrorActionPreference = "Stop"
 
 if (-not $env:BEACON_SKIP_BUILD_CMD) {
-    $buildScript = Join-Path $PSScriptRoot "..\build-portable.ps1"
+    $buildScript = Join-Path $PSScriptRoot "build-portable.ps1"
     if (-not (Test-Path $buildScript)) {
         Write-Host "[ERROR] build-portable.ps1 not found at $buildScript" -ForegroundColor Red
         exit 1

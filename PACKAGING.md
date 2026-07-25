@@ -38,13 +38,13 @@ If bootstrap fails (no internet, antivirus quarantines the Node download, `bette
 
 ```powershell
 # ONE COMMAND — builds everything, produces the installer
-.\installer\build-installer.ps1
+.\installer\windows\build-installer.ps1
 
 # Or via npm:
 npm run build:installer
 
 # Build just the slim package (for ZIP distribution, no Inno Setup needed)
-.\installer\build-slim.ps1
+.\installer\windows\build-slim.ps1
 ```
 
 **Output:**
@@ -70,7 +70,7 @@ Or for ZIP distribution: unzip `beacon-slim/` anywhere, run `bootstrap.ps1` once
 
 Beacon's build pipeline is split into two independent paths:
 
-**Path A — Full Portable Build** (`build-portable.ps1`):
+**Path A — Full Portable Build** (`installer/windows/build-portable.ps1`):
 - Compiles backend TS → JS
 - Builds frontend via Vite
 - Runs `copy-server-bundle.cjs` (copies `dist/`, `node_modules/`, `drizzle/`, `package.json` to `runtime/server/`)
@@ -78,7 +78,7 @@ Beacon's build pipeline is split into two independent paths:
 - Verifies `better-sqlite3` loads under the portable Node (ABI check)
 - Output: `dist/beacon/` with full ~80-100 MB runtime
 
-**Path B — Slim/Installer Build** (`installer/build-slim.ps1` + `installer/build-installer.ps1`):
+**Path B — Slim/Installer Build** (`installer/windows/build-slim.ps1` + `installer/windows/build-installer.ps1`):
 - Compiles backend TS → JS
 - Builds frontend via Vite using `copy-server-bundle-slim.cjs` (copies `dist/`, `drizzle/`, `package.json`, `package-lock.json` — **skips** `node_modules/`)
 - Runs `neu build --release` with `BEACON_SKIP_BUILD_CMD=1` to prevent `build-portable.ps1` from re-running
@@ -89,11 +89,11 @@ Beacon's build pipeline is split into two independent paths:
 
 | File | Role |
 |---|---|
-| `installer/build-installer.ps1` | Top-level orchestrator: runs slim build + Inno Setup compilation |
-| `installer/build-slim.ps1` | Builds the 2 MB slim package to `dist/beacon-slim/` |
-| `installer/bootstrap.ps1` | Post-install script: downloads Node.js + runs `npm install --production` |
-| `installer/setup.iss` | Inno Setup definition for the Windows installer |
-| `installer/build-cmd-wrapper.ps1` | Wrapper for `neutralino.config.json`'s `buildCommand` — checks `BEACON_SKIP_BUILD_CMD` to skip full rebuild during slim builds |
+| `installer/windows/build-installer.ps1` | Top-level orchestrator: runs slim build + Inno Setup compilation |
+| `installer/windows/build-slim.ps1` | Builds the 2 MB slim package to `dist/beacon-slim/` |
+| `installer/windows/bootstrap.ps1` | Post-install script: downloads Node.js + runs `npm install --production` |
+| `installer/windows/setup.iss` | Inno Setup definition for the Windows installer |
+| `installer/windows/build-cmd-wrapper.ps1` | Wrapper for `neutralino.config.json`'s `buildCommand` — checks `BEACON_SKIP_BUILD_CMD` to skip full rebuild during slim builds |
 | `vite-src/scripts/copy-server-bundle.cjs` | Full bundle script (with `node_modules/`) — used by Path A |
 | `vite-src/scripts/copy-server-bundle-slim.cjs` | Slim bundle script (no `node_modules/`, ships `package-lock.json`) — used by Path B |
 | `vite-src/src/serverLauncher.ts` | Spawns the backend; detects a broken/incomplete install (vs. genuine dev mode) and reports it |
@@ -139,7 +139,7 @@ Two independent layers now check whether the runtime actually ended up in place,
 
 **5. `neutralino.config.json` `buildCommand` wrapper**
 
-`neu build --release` runs a `buildCommand` configured in `neutralino.config.json`. Originally this ran `build-portable.ps1` which would rebuild everything including Node.js download. The wrapper (`installer/build-cmd-wrapper.ps1`) checks `$env:BEACON_SKIP_BUILD_CMD`:
+`neu build --release` runs a `buildCommand` configured in `neutralino.config.json`. Originally this ran `build-portable.ps1` which would rebuild everything including Node.js download. The wrapper (`installer/windows/build-cmd-wrapper.ps1`) checks `$env:BEACON_SKIP_BUILD_CMD`:
 - If set (`"1"`) → does nothing, exits with code 0 (used by slim/installer builds)
 - If unset → runs `build-portable.ps1` as normal (used by `neu build` from command line)
 
@@ -180,20 +180,20 @@ This is a zero-break change for the existing workflow.
     "resourcesPath": "/vite-src/dist/",
     "copyItems": ["/runtime"],
     "frontendLibrary": {
-      "buildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File ../installer/build-cmd-wrapper.ps1"
+      "buildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File ../installer/windows/build-cmd-wrapper.ps1"
     }
   }
 }
 ```
 
-<installer/build-cmd-wrapper.ps1>
+<installer/windows/build-cmd-wrapper.ps1>
 ```powershell
 if (-not $env:BEACON_SKIP_BUILD_CMD) {
-    & ".\build-portable.ps1"
+    & (Join-Path $PSScriptRoot "build-portable.ps1")  # sibling file, same dir
 }
 ```
 
-<installer/bootstrap.ps1> (key excerpt — version-aware skip, then reproducible install)
+<installer/windows/bootstrap.ps1> (key excerpt — version-aware skip, then reproducible install)
 ```powershell
 if ((Test-Path $nodeExe) -and -not $Force) {
     $installedVer = ((& $nodeExe -v 2>$null) -replace "^v", "").Trim()
@@ -205,7 +205,7 @@ if ((Test-Path $nodeExe) -and -not $Force) {
 & $nodeExe "$nodeDir\node_modules\npm\bin\npm-cli.js" ci --omit=dev --loglevel=warn
 ```
 
-<installer/setup.iss>
+<installer/windows/setup.iss>
 ```pascal
 ; 2.6 MB installer. Ships only skeleton files + package-lock.json.
 ; PrivilegesRequired=lowest + DefaultDirName={autopf}\Beacon -- per-user
@@ -222,7 +222,7 @@ if ((Test-Path $nodeExe) -and -not $Force) {
 
 ### Complete Build Trace
 
-When `.\installer\build-installer.ps1` runs:
+When `.\installer\windows\build-installer.ps1` runs:
 
 ```
 build-installer.ps1
@@ -254,7 +254,7 @@ build-installer.ps1
             │    fails loudly here if it's missing, same check as the
             │    slim copy script -- belt and suspenders since either
             │    could run independently)
-            └─ bootstrap.ps1 from installer/
+            └─ bootstrap.ps1 from installer/windows/
   └─ ISCC setup.iss                     (Inno Setup compilation)
        └─ compresses dist/beacon-slim/* + bootstrap.ps1
        └─ [Code] Exec()'s bootstrap.ps1 at ssPostInstall, checks exit code
@@ -290,7 +290,7 @@ Beacon\
     └── beacon.db               ← Created on first run
 ```
 
-### Bootstrap Script Behavior (`installer/bootstrap.ps1`)
+### Bootstrap Script Behavior (`installer/windows/bootstrap.ps1`)
 
 1. **Skips** downloading only if `runtime/node/node.exe` exists AND its version matches `$NodeVersion` exactly (default 24.18.0) — existence alone isn't enough, since a stale wrong-version binary left over from before a version bump would otherwise be silently reused forever
 2. Detects platform (x64/arm64) via `PROCESSOR_ARCHITECTURE` env var

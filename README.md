@@ -59,7 +59,7 @@ npm run dev2
 
 **Full portable build** (bundles everything, no internet needed after building — see [PACKAGING.md](./PACKAGING.md) for the full breakdown):
 ```powershell
-.\build-portable.ps1 -Clean
+.\installer\windows\build-portable.ps1 -Clean
 neu build
 ```
 
@@ -95,8 +95,10 @@ beacon/
 │   └── drizzle/         SQL migrations
 ├── vite-src/             React frontend + Neutralino entry point
 │   └── src/
-├── installer/            Slim installer build scripts (Inno Setup)
-├── build-portable.ps1    Full portable build
+├── installer/
+│   └── windows/          Windows build scripts: build-portable.ps1 (full
+│                         portable build), setup-node-runtime.ps1, and the
+│                         slim/Inno Setup installer scripts
 └── neutralino.config.json
 ```
 

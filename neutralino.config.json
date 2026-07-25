@@ -39,7 +39,7 @@
       "projectPath": "/vite-src/",
       "initCommand": "npm install",
       "devCommand": "npm run dev",
-      "buildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File ../installer/build-cmd-wrapper.ps1"
+      "buildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File ../installer/windows/build-cmd-wrapper.ps1"
     },
     "binaryVersion": "6.8.0"
   }

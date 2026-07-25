@@ -3,7 +3,7 @@
 ; Compile with: ISCC.exe setup.iss
 ;
 ; To build the slim package first:
-;   .\installer\build-slim.ps1
+;   .\installer\windows\build-slim.ps1
 ; Then compile this script — the [Files] section picks up dist/beacon-slim/.
 
 #define MyAppName "Beacon"
@@ -21,7 +21,7 @@ AppPublisherURL={#MyAppURL}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
-OutputDir=..\dist
+OutputDir=..\..\dist
 OutputBaseFilename=Beacon-Setup-{#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -39,14 +39,14 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 
 [Files]
 ; The Neutralino desktop app
-Source: "..\dist\beacon-slim\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\dist\beacon-slim\resources.neu"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\dist\beacon-slim\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\dist\beacon-slim\resources.neu"; DestDir: "{app}"; Flags: ignoreversion
 
 ; Backend server (compiled JS only — no node_modules, installed post-install)
-Source: "..\dist\beacon-slim\runtime\server\dist\*"; DestDir: "{app}\runtime\server\dist"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\dist\beacon-slim\runtime\server\drizzle\*"; DestDir: "{app}\runtime\server\drizzle"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\dist\beacon-slim\runtime\server\package.json"; DestDir: "{app}\runtime\server"; Flags: ignoreversion
-Source: "..\dist\beacon-slim\runtime\server\package-lock.json"; DestDir: "{app}\runtime\server"; Flags: ignoreversion
+Source: "..\..\dist\beacon-slim\runtime\server\dist\*"; DestDir: "{app}\runtime\server\dist"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\dist\beacon-slim\runtime\server\drizzle\*"; DestDir: "{app}\runtime\server\drizzle"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\dist\beacon-slim\runtime\server\package.json"; DestDir: "{app}\runtime\server"; Flags: ignoreversion
+Source: "..\..\dist\beacon-slim\runtime\server\package-lock.json"; DestDir: "{app}\runtime\server"; Flags: ignoreversion
 
 ; Bootstrap script (runs post-install to download Node.js + npm dependencies)
 Source: "bootstrap.ps1"; DestDir: "{app}"; Flags: ignoreversion

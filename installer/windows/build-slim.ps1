@@ -12,9 +12,9 @@
     installer builder (setup.iss script or manual packaging).
 
     Usage:
-        .\installer\build-slim.ps1               # full slim build
-        .\installer\build-slim.ps1 -Clean        # clean first
-        .\installer\build-slim.ps1 -SkipBuild    # just assemble slim output
+        .\installer\windows\build-slim.ps1               # full slim build
+        .\installer\windows\build-slim.ps1 -Clean        # clean first
+        .\installer\windows\build-slim.ps1 -SkipBuild    # just assemble slim output
 #>
 param(
     [switch]$Clean,
@@ -23,7 +23,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
-$repoRoot = Split-Path -Parent $scriptDir
+$repoRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
 
 function Write-Step {
     param([string]$Message)
