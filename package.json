@@ -1,6 +1,6 @@
 {
   "scripts": {
-    "build:installer": "powershell -NoProfile -ExecutionPolicy Bypass -File installer/windows/build-installer.ps1"
+    "build:installer": "node installer/build.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.0.3"

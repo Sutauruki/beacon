@@ -7,7 +7,7 @@ import https from "https";
 // where the server process is launched from — e.g. spawned by Neutralino
 // with a different working directory than a manual `npx tsx` run.
 const BIN_DIR = join(__dirname, "..", "bin");
-const CLOUDFLARED_PATH = join(BIN_DIR, "cloudflared.exe"); // Windows-specific for now
+const CLOUDFLARED_PATH = join(BIN_DIR, "cloudflared.exe");
 
 const DOWNLOAD_URL =
   "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe";
