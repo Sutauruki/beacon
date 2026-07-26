@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Tunnel, TrafficLog } from "./api";
+import { WS_BASE } from "./api";
 
 type WsMessage =
   | { type: "tunnel"; tunnel: Tunnel }
@@ -21,7 +22,7 @@ export function useTunnelSocket(handlers: Handlers) {
     let reconnectTimer: ReturnType<typeof setTimeout>;
 
     function connect() {
-      socket = new WebSocket("ws://localhost:4000/ws");
+      socket = new WebSocket(`${WS_BASE}/ws`);
 
       socket.onmessage = (event) => {
         try {

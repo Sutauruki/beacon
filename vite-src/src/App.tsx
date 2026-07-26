@@ -4,6 +4,7 @@ import AnalyticsDetail from "./components/AnalyticsDetail";
 import TunnelHistory from "./components/TunnelHistory";
 import StoppedTunnelDetail from "./components/StoppedTunnelDetail";
 import { useTunnelSocket } from "./useTunnelSocket";
+import { API_BASE } from "./api";
 
 type View =
   | { screen: "list" }
@@ -48,7 +49,7 @@ export default function App() {
     async function probe() {
       if (cancelled) return;
       try {
-        const res = await fetch("http://localhost:4000/tunnels");
+        const res = await fetch(`${API_BASE}/tunnels`);
         if (res.ok) {
           setServerReady(true);
           return;
