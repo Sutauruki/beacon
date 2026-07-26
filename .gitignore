@@ -5,9 +5,6 @@
 /bin
 /dist
 /runtime
-# Generated per-build by select-cloudflared-installer.cjs from
-# installer.win.ts / installer.linux.ts -- never checked in.
-/server/src/cloudflared/installer.ts
 
 # Installer build artifacts
 /installer/*.exe
@@ -60,3 +57,7 @@ package-lock.json
 *.zip
 
 *.exe
+
+*.db 
+*.db-shm 
+*.db-wal

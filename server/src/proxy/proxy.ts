@@ -24,6 +24,16 @@ export function startProxy(tunnelId: string, localPort: number): number {
     const startTime = Date.now();
     const chunks: Buffer[] = [];
 
+    // Visitor's connection resetting mid-request (ECONNRESET etc.) is
+    // normal over a tunnel -- without this handler it's an unhandled
+    // 'error' event, which crashes the whole process, not just this request.
+    clientReq.on("error", (err: NodeJS.ErrnoException) => {
+      console.error(
+        `Client request error for tunnel ${tunnelId}:`,
+        err.message,
+      );
+    });
+
     const attemptRequest = (host: string, isRetry: boolean) => {
       const proxyReq = http.request(
         {
@@ -117,8 +127,20 @@ export function startProxy(tunnelId: string, localPort: number): number {
   // is what surfaces upstream as "Parse Error: Expected HTTP/, RTSP/ or
   // ICE/" — Node's HTTP client parser choking on non-HTTP-response bytes.
   server.on("upgrade", (req, clientSocket, head) => {
+    // The visitor/tunnel side of the WS pipe resetting (ECONNRESET etc.) is
+    // normal, especially over a cloudflared tunnel -- without this handler
+    // it's an unhandled 'error' event, which crashes the whole process.
+    // proxySocket (below) already had this; clientSocket didn't, and that
+    // gap is what actually took the process down.
+    clientSocket.on("error", (err: NodeJS.ErrnoException) => {
+      console.error(`Client socket error for tunnel ${tunnelId}:`, err.message);
+      proxySocket?.destroy();
+    });
+
+    let proxySocket: net.Socket | undefined;
+
     const attemptUpgrade = (host: string, isRetry: boolean) => {
-      const proxySocket = net.connect(localPort, host, () => {
+      const sock = net.connect(localPort, host, () => {
         const headerLines = Object.entries(req.headers)
           .flatMap(([key, value]) =>
             Array.isArray(value)
@@ -126,15 +148,16 @@ export function startProxy(tunnelId: string, localPort: number): number {
               : [`${key}: ${value}`],
           )
           .join("\r\n");
-        proxySocket.write(
+        sock.write(
           `${req.method} ${req.url} HTTP/1.1\r\n${headerLines}\r\n\r\n`,
         );
-        if (head?.length) proxySocket.write(head);
-        proxySocket.pipe(clientSocket);
-        clientSocket.pipe(proxySocket);
+        if (head?.length) sock.write(head);
+        sock.pipe(clientSocket);
+        clientSocket.pipe(sock);
       });
+      proxySocket = sock;
 
-      proxySocket.on("error", (err: NodeJS.ErrnoException) => {
+      sock.on("error", (err: NodeJS.ErrnoException) => {
         // Same IPv4/IPv6 fallback reasoning as the request path above.
         if (!isRetry && err.code === "ECONNREFUSED") {
           attemptUpgrade("::1", true);
