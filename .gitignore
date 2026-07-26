@@ -57,3 +57,7 @@ package-lock.json
 *.zip
 
 *.exe
+
+*.db 
+*.db-shm 
+*.db-wal

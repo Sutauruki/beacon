@@ -11,7 +11,7 @@ import * as schema from "./schema";
 //
 // Packaged layout (this file compiles to runtime/server/dist/db/client.js,
 // shipped beside the exe via cli.copyItems):
-//   <dist>/beacon/runtime/node/node.exe   <- only exists once packaged
+//   <dist>/beacon/runtime/node/node(.exe)  <- only exists once packaged
 //   <dist>/beacon/runtime/server/dist/db/client.js  (this file)
 //   <dist>/beacon/runtime/server/drizzle  <- migration SQL, ships with the app
 //   <dist>/beacon/data/beacon.db          <- kept OUTSIDE runtime/ on purpose,
@@ -20,15 +20,12 @@ import * as schema from "./schema";
 //
 // Dev layout (tsx watch, no runtime/ folder exists):
 //   server/src/db/client.ts (this file) -> server/beacon.db, server/drizzle
-const packagedNodeMarker = join(
-  __dirname,
-  "..",
-  "..",
-  "..",
-  "node",
-  "node.exe",
-);
-const isPackaged = existsSync(packagedNodeMarker);
+const packagedNodeDir = join(__dirname, "..", "..", "..", "node");
+// Windows ships node.exe, Linux/macOS ship a plain "node" binary -- check
+// for either so packaged-vs-dev detection works on every platform.
+const isPackaged =
+  existsSync(join(packagedNodeDir, "node.exe")) ||
+  existsSync(join(packagedNodeDir, "node"));
 
 const DB_PATH = isPackaged
   ? join(__dirname, "..", "..", "..", "..", "data", "beacon.db")
