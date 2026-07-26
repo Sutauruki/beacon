@@ -1,0 +1,6 @@
+# Shell scripts must always be LF -- CRLF breaks bash outright ("$'\r':
+# command not found"). Force this regardless of what OS/editor last
+# touched the file, or what core.autocrlf is set to locally.
+*.sh text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
