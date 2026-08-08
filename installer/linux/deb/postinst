@@ -1,0 +1,30 @@
+#!/bin/sh
+# DEBIAN/postinst -- runs after `apt install`/`dpkg -i`.
+# Mirrors what the slim-zip install path does manually: run bootstrap.sh to
+# download the portable Node runtime and install server/node_modules.
+#
+# Runs as root (dpkg convention) against /opt/beacon, which is root-owned --
+# that's fine, these are shared runtime files, not per-user data. The actual
+# database lives under each user's own $XDG_DATA_HOME (see server/src/db/client.ts),
+# so nothing here touches user data.
+
+set -e
+
+BEACON_DIR=/opt/beacon
+
+if [ "$1" = "configure" ]; then
+    chmod +x "$BEACON_DIR/beacon-linux_x64" 2>/dev/null || true
+    chmod +x "$BEACON_DIR/bootstrap.sh" 2>/dev/null || true
+
+    if [ -x "$BEACON_DIR/bootstrap.sh" ]; then
+        "$BEACON_DIR/bootstrap.sh" "$BEACON_DIR" || {
+            echo "" >&2
+            echo "[WARN] bootstrap.sh failed during install." >&2
+            echo "[WARN] Run 'sudo /opt/beacon/bootstrap.sh /opt/beacon' manually before launching Beacon." >&2
+        }
+    else
+        echo "[WARN] $BEACON_DIR/bootstrap.sh not found -- skipping runtime setup." >&2
+    fi
+fi
+
+exit 0
