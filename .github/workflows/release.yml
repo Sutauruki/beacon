@@ -11,13 +11,20 @@ on:
 
 jobs:
   build-windows:
-    runs-on: windows-latest
+    # Pinned, not "windows-latest": that tag currently resolves to an image
+    # shipping a Visual Studio version this project's node-gyp doesn't
+    # recognize, which breaks better-sqlite3's native build ("could not
+    # find a version of Visual Studio 2017 or newer" even though VS is
+    # present). windows-2022 ships VS 2022, which node-gyp detects
+    # correctly. Re-test on windows-latest again later once node-gyp
+    # catches up.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Install Neutralino CLI
         run: npm install -g @neutralinojs/neu
@@ -47,7 +54,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Install Neutralino CLI
         run: npm install -g @neutralinojs/neu
@@ -59,9 +66,6 @@ jobs:
         run: npm install
 
       - name: Build installer
-        # Today this produces the slim .zip + bootstrap.sh (see build-installer.sh).
-        # Once installer/linux/deb/ is restored, this same command will also emit
-        # dist/Beacon-Setup-*.deb -- no workflow change needed, just widen the glob below.
         run: npm run build:installer
 
       - name: Upload Linux installer
