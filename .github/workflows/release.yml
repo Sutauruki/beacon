@@ -9,6 +9,11 @@ on:
       - "v*.*.*"
   workflow_dispatch: {}
 
+# Default GITHUB_TOKEN is read-only unless stated otherwise -- the release
+# job needs write access to create a Release and attach files to it.
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     # Pinned, not "windows-latest": that tag currently resolves to an image
