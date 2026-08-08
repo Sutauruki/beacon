@@ -28,6 +28,6 @@ write_step "Building slim Beacon package..."
 # Step 2: .deb packaging -- not implemented yet.
 echo ""
 echo -e "${YELLOW}[NOT READY]${NC} .deb packaging (installer/linux/deb/) isn't implemented yet."
-echo "The slim package is ready at dist/beacon-slim/ -- you can run it"
-echo "directly: ./dist/beacon-slim/bootstrap.sh && ./dist/beacon-slim/beacon-linux_x64"
+echo "The slim package is ready at dist/beacon-slim/linux/ -- you can run it"
+echo "directly: ./dist/beacon-slim/linux/bootstrap.sh && ./dist/beacon-slim/linux/beacon-linux_x64"
 exit 0

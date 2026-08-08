@@ -188,7 +188,7 @@ Write-Host "  beacon.exe                 (Neutralino desktop app -- spawns and s
 Write-Host "                              its own backend, see serverLauncher.ts)"
 Write-Host ""
 Write-Host "Next Steps:"
-Write-Host "  1. (Optional) Run: neu update"
+Write-Host "  1. (Optional) Run: neu update --latest"
 Write-Host "  2. Build app: neu build"
 Write-Host "  3. Test locally: neu run"
 Write-Host ""

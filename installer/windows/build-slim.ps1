@@ -8,8 +8,12 @@
     server/node_modules/ — those are downloaded at install time by
     bootstrap.ps1 (or via Inno Setup's post-install step).
 
-    Output goes to dist/beacon-slim/ ready to be picked up by the
-    installer builder (setup.iss script or manual packaging).
+    Output goes to dist/beacon-slim/windows/, ready to be picked up by the
+    installer builder (setup.iss script or manual packaging). A zip of
+    that folder is also created alongside it, named with the app version
+    from neutralino.config.json's "version" field -- the single source of
+    truth for app version (it's also what Neutralino exposes to the
+    frontend as NL_APPVERSION, so there's nothing new to keep in sync).
 
     Usage:
         .\installer\windows\build-slim.ps1               # full slim build
@@ -41,10 +45,14 @@ function Write-Error {
     exit 1
 }
 
-$slimDir = Join-Path $repoRoot "dist\beacon-slim"
+$version = (Get-Content "$repoRoot\neutralino.config.json" -Raw | ConvertFrom-Json).version
+# Per-OS subfolder -- never overwrites another platform's slim build, so
+# both can exist side by side (e.g. when built on different machines and
+# collected into one dist/ for a release).
+$slimDir = Join-Path $repoRoot "dist\beacon-slim\windows"
 
 if ($Clean) {
-    Write-Step "Cleaning dist/beacon-slim and old build artifacts..."
+    Write-Step "Cleaning dist/beacon-slim/windows and old build artifacts..."
     if (Test-Path $slimDir) { Remove-Item -Recurse -Force $slimDir }
     if (Test-Path "$repoRoot\server\dist") { Remove-Item -Recurse -Force "$repoRoot\server\dist" }
     if (Test-Path "$repoRoot\vite-src\dist") { Remove-Item -Recurse -Force "$repoRoot\vite-src\dist" }
@@ -72,7 +80,7 @@ if (-not $SkipBuild) {
     # ---------- Neutralino build (skip the buildCommand) ----------
     Write-Step "Building Neutralino desktop app..."
     Push-Location $repoRoot
-    & "neu" "update"
+    & "neu" "update" "--latest"
     $env:BEACON_SKIP_BUILD_CMD = "1"
     & "neu" "build" "--release"
     Remove-Item Env:\BEACON_SKIP_BUILD_CMD -ErrorAction SilentlyContinue
@@ -114,6 +122,13 @@ $totalBytes = Get-ChildItem -Recurse $slimDir | Where-Object { -not $_.PSIsConta
 $totalMB = [math]::Round($totalBytes.Sum / 1MB, 1)
 
 Write-Success "Slim package ready at $slimDir ($totalMB MB)"
+
+# ---------- Zip it ----------
+$zipPath = Join-Path $repoRoot "dist\beacon-slim\beacon-$version-windows-slim.zip"
+if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+Compress-Archive -Path "$slimDir\*" -DestinationPath $zipPath
+Write-Success "Zipped to $zipPath"
+
 Write-Host ""
 Write-Host "Contents:"
 Get-ChildItem $slimDir -Recurse | Where-Object { -not $_.PSIsContainer } | ForEach-Object {
