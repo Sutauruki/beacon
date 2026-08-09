@@ -4,10 +4,15 @@
 ;
 ; To build the slim package first:
 ;   .\installer\windows\build-slim.ps1
-; Then compile this script — the [Files] section picks up dist/beacon-slim/.
+; Then compile this script — the [Files] section picks up dist/beacon-slim/windows/.
 
 #define MyAppName "Beacon"
-#define MyAppVersion "1.0.0"
+; Overridden via ISCC's /DMyAppVersion=x.y.z (see build-installer.ps1) --
+; the fallback here only matters if someone compiles this directly without
+; going through that script.
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "Sutauruki"
 #define MyAppURL "https://github.com/sutauruki/beacon"
 #define MyAppExeName "beacon-win_x64.exe"
@@ -39,14 +44,14 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 
 [Files]
 ; The Neutralino desktop app
-Source: "..\..\dist\beacon-slim\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\dist\beacon-slim\resources.neu"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\dist\beacon-slim\windows\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\dist\beacon-slim\windows\resources.neu"; DestDir: "{app}"; Flags: ignoreversion
 
 ; Backend server (compiled JS only — no node_modules, installed post-install)
-Source: "..\..\dist\beacon-slim\runtime\server\dist\*"; DestDir: "{app}\runtime\server\dist"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\dist\beacon-slim\runtime\server\drizzle\*"; DestDir: "{app}\runtime\server\drizzle"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\dist\beacon-slim\runtime\server\package.json"; DestDir: "{app}\runtime\server"; Flags: ignoreversion
-Source: "..\..\dist\beacon-slim\runtime\server\package-lock.json"; DestDir: "{app}\runtime\server"; Flags: ignoreversion
+Source: "..\..\dist\beacon-slim\windows\runtime\server\dist\*"; DestDir: "{app}\runtime\server\dist"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\dist\beacon-slim\windows\runtime\server\drizzle\*"; DestDir: "{app}\runtime\server\drizzle"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\dist\beacon-slim\windows\runtime\server\package.json"; DestDir: "{app}\runtime\server"; Flags: ignoreversion
+Source: "..\..\dist\beacon-slim\windows\runtime\server\package-lock.json"; DestDir: "{app}\runtime\server"; Flags: ignoreversion
 
 ; Bootstrap script (runs post-install to download Node.js + npm dependencies)
 Source: "bootstrap.ps1"; DestDir: "{app}"; Flags: ignoreversion

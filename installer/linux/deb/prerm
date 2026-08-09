@@ -1,0 +1,31 @@
+#!/bin/sh
+# DEBIAN/prerm -- runs before `apt remove`/`apt purge`.
+# dpkg only tracks files it laid down at install time; it has no idea about
+# runtime/node, runtime/server/node_modules, or the downloaded cloudflared
+# binary, since bootstrap.sh created those *after* install. Without this,
+# every uninstall leaves that behind in /opt/beacon.
+#
+# Deliberately does NOT touch the user's database. beacon.db lives under
+# each user's own $XDG_DATA_HOME/beacon/, never under /opt/beacon, so a plain
+# uninstall can't reach it anyway -- a "full wipe" option is a separate,
+# explicit feature if it's ever wanted, not bundled into this cleanup.
+
+set -e
+
+BEACON_DIR=/opt/beacon
+
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    rm -rf "$BEACON_DIR/runtime/node"
+    rm -rf "$BEACON_DIR/runtime/server/node_modules"
+    rm -rf "$BEACON_DIR/runtime/server/dist/bin"
+    # Backward-compat only: pre-XDG-move builds wrote a per-user db under
+    # /opt/beacon/data. Remove the directory shape, but never delete a .db
+    # file if one is somehow still in there -- err on the side of not
+    # destroying data during an automated script.
+    if [ -d "$BEACON_DIR/data" ]; then
+        find "$BEACON_DIR/data" -type f ! -name "*.db" ! -name "*.db-wal" ! -name "*.db-shm" -delete 2>/dev/null || true
+        rmdir "$BEACON_DIR/data" 2>/dev/null || true
+    fi
+fi
+
+exit 0

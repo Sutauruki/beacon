@@ -6,8 +6,12 @@
 # and server/node_modules/ -- those are downloaded at install time by
 # bootstrap.sh.
 #
-# Output goes to dist/beacon-slim/, ready to be picked up by whatever
-# packages it (installer/linux/deb/, once that exists).
+# Output goes to dist/beacon-slim/linux/, ready to be picked up by
+# whatever packages it (installer/linux/deb/, once that exists). A zip of
+# that folder is also created alongside it, named with the app version
+# from neutralino.config.json's "version" field -- the single source of
+# truth for app version (it's also what Neutralino exposes to the
+# frontend as NL_APPVERSION, so there's nothing new to keep in sync).
 #
 # Usage:
 #   ./installer/linux/build-slim.sh                # full slim build
@@ -38,10 +42,12 @@ write_step()    { echo -e "\n${CYAN}==> $1${NC}"; }
 write_success() { echo -e "${GREEN}[OK]${NC} $1"; }
 write_error()   { echo -e "${RED}[ERROR]${NC} $1"; exit 1; }
 
-SLIM_DIR="$REPO_ROOT/dist/beacon-slim"
+VERSION=$(node -e "console.log(require('$REPO_ROOT/neutralino.config.json').version)")
+# Per-OS subfolder -- never overwrites another platform's slim build.
+SLIM_DIR="$REPO_ROOT/dist/beacon-slim/linux"
 
 if [ -n "$CLEAN" ]; then
-    write_step "Cleaning dist/beacon-slim and old build artifacts..."
+    write_step "Cleaning dist/beacon-slim/linux and old build artifacts..."
     [ -d "$SLIM_DIR" ] && rm -rf "$SLIM_DIR"
     [ -d "$REPO_ROOT/server/dist" ] && rm -rf "$REPO_ROOT/server/dist"
     [ -d "$REPO_ROOT/vite-src/dist" ] && rm -rf "$REPO_ROOT/vite-src/dist"
@@ -67,7 +73,7 @@ if [ -z "$SKIP_BUILD" ]; then
     # ---------- Neutralino build (skip the buildCommand) ----------
     write_step "Building Neutralino desktop app..."
     pushd "$REPO_ROOT" > /dev/null
-    neu update
+    neu update --latest
     export BEACON_SKIP_BUILD_CMD="1"
     neu build --release
     unset BEACON_SKIP_BUILD_CMD
@@ -114,6 +120,16 @@ TOTAL_KB=$(du -sk "$SLIM_DIR" | cut -f1)
 TOTAL_MB=$(awk "BEGIN { printf \"%.1f\", $TOTAL_KB / 1024 }")
 
 write_success "Slim package ready at $SLIM_DIR (${TOTAL_MB} MB)"
+
+# ---------- Zip it ----------
+if ! command -v zip &> /dev/null; then
+    write_error "zip not found. Install it, e.g. on Debian/Ubuntu: sudo apt install zip"
+fi
+ZIP_PATH="$REPO_ROOT/dist/beacon-slim/beacon-$VERSION-linux-slim.zip"
+[ -f "$ZIP_PATH" ] && rm -f "$ZIP_PATH"
+(cd "$SLIM_DIR" && zip -r -q "$ZIP_PATH" .)
+write_success "Zipped to $ZIP_PATH"
+
 echo ""
 echo "Contents:"
 find "$SLIM_DIR" -type f | while read -r f; do

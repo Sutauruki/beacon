@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Beacon
+Comment=Local-first tunnel dashboard
+Exec=/opt/beacon/beacon-linux_x64
+Icon=beacon
+Terminal=false
+Categories=Network;Utility;
+StartupWMClass=beacon

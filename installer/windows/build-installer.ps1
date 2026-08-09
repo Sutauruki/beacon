@@ -4,7 +4,7 @@
     Builds the Beacon lightweight installer from end to end
 
 .DESCRIPTION
-    1. Builds the slim app package (dist/beacon-slim/)
+    1. Builds the slim app package (dist/beacon-slim/windows/)
     2. Compiles the Inno Setup installer (dist/Beacon-Setup-*.exe)
 
     Prerequisites:
@@ -16,6 +16,8 @@
 
 $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
+$repoRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
+$version = (Get-Content "$repoRoot\neutralino.config.json" -Raw | ConvertFrom-Json).version
 
 function Write-Step {
     param([string]$Message)
@@ -65,7 +67,7 @@ if (-not $iscc) {
         "ISCC.exe (Inno Setup) not found in PATH or common install locations.`n" +
         "Install Inno Setup 6+ from https://jrsoftware.org/isinfo.php`n" +
         "or manually compile setup.iss with the Inno Setup IDE.`n" +
-        "The slim package is already built at dist/beacon-slim/ -- " +
+        "The slim package is already built at dist/beacon-slim/windows/ -- " +
         "you can ship it as a ZIP with bootstrap.ps1 alongside."
     )
 }
@@ -74,7 +76,7 @@ Write-Success "Found ISCC.exe at $($iscc.Source)"
 # Step 3: Compile Inno Setup installer
 Write-Step "Compiling Inno Setup installer..."
 Push-Location $scriptDir
-& $iscc.Source "setup.iss"
+& $iscc.Source "/DMyAppVersion=$version" "setup.iss"
 if ($LASTEXITCODE -ne 0) { Write-Error "Inno Setup compilation failed" }
 Pop-Location
 

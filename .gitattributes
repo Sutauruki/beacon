@@ -4,3 +4,8 @@
 *.sh text eol=lf
 *.mjs text eol=lf
 *.cjs text eol=lf
+
+# dpkg control scripts have no file extension but are still bash-run by
+# dpkg -- same CRLF risk as the *.sh files above.
+installer/linux/deb/postinst text eol=lf
+installer/linux/deb/prerm text eol=lf

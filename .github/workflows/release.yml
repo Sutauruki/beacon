@@ -1,0 +1,100 @@
+name: Build Installers
+
+# Triggers:
+#   - Push a tag like v1.2.0  -> builds both platforms and creates a GitHub Release with both installers attached
+#   - Manual "Run workflow"   -> builds both platforms, uploads as workflow artifacts (no release)
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch: {}
+
+# Default GITHUB_TOKEN is read-only unless stated otherwise -- the release
+# job needs write access to create a Release and attach files to it.
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    # Pinned, not "windows-latest": that tag currently resolves to an image
+    # shipping a Visual Studio version this project's node-gyp doesn't
+    # recognize, which breaks better-sqlite3's native build ("could not
+    # find a version of Visual Studio 2017 or newer" even though VS is
+    # present). windows-2022 ships VS 2022, which node-gyp detects
+    # correctly. Re-test on windows-latest again later once node-gyp
+    # catches up.
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Neutralino CLI
+        run: npm install -g @neutralinojs/neu
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+
+      - name: Install dependencies (root + server + vite-src via postinstall)
+        run: npm install
+
+      - name: Build installer
+        run: npm run build:installer
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: beacon-windows
+          path: |
+            dist/Beacon-Setup-*.exe
+            dist/beacon-slim/beacon-*-windows-slim.zip
+          if-no-files-found: error
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Neutralino CLI
+        run: npm install -g @neutralinojs/neu
+
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y zip dpkg-dev
+
+      - name: Install dependencies (root + server + vite-src via postinstall)
+        run: npm install
+
+      - name: Build installer
+        run: npm run build:installer
+
+      - name: Upload Linux installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: beacon-linux
+          path: |
+            dist/beacon-slim/beacon-*-linux-slim.zip
+            dist/Beacon-Setup-*.deb
+          if-no-files-found: warn
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/beacon-windows/**
+            artifacts/beacon-linux/**
+          generate_release_notes: true
