@@ -5,10 +5,9 @@ import * as Neutralino from "@neutralinojs/lib";
 // ./runtime beside it). That's what the earlier spawnProcess attempt was
 // missing: there was no fixed location for node.exe or the server bundle
 // to anchor against, so paths only worked by coincidence in one mode.
-//
-// Windows-only for now (node.exe) -- add an NL_OS check here if/when
-// macOS/Linux portable Node runtimes are wired up in setup-node-runtime.sh.
 declare const NL_PATH: string;
+// One of "Windows", "Linux", "Darwin" -- set by Neutralino itself.
+declare const NL_OS: string;
 
 let serverProcessId: number | null = null;
 
@@ -37,7 +36,12 @@ async function isPackagedBuild(): Promise<boolean> {
 }
 
 export async function startServer(): Promise<void> {
-  const nodeExe = `${NL_PATH}/runtime/node/node.exe`;
+  // Windows ships node.exe; Linux/macOS ship a plain "node" binary -- same
+  // split as server/src/db/client.ts's packaged-detection check.
+  const nodeExe =
+    NL_OS === "Windows"
+      ? `${NL_PATH}/runtime/node/node.exe`
+      : `${NL_PATH}/runtime/node/bin/node`;
   const serverEntry = `${NL_PATH}/runtime/server/dist/index.js`;
   const serverCwd = `${NL_PATH}/runtime/server`;
 
@@ -53,12 +57,12 @@ export async function startServer(): Promise<void> {
   } catch {
     if (await isPackagedBuild()) {
       const message =
-        "Beacon's runtime components are missing. Setup may not have finished — try reinstalling Beacon, or run bootstrap.ps1 from the install folder manually.";
+        "Beacon's runtime components are missing. Setup may not have finished — try reinstalling Beacon, or run the bootstrap script from the install folder manually.";
       console.error("startServer:", message);
       notifyLaunchFailure(message);
     } else {
       console.log(
-        "startServer: runtime/node/node.exe not found -- assuming dev mode, backend is already running via tsx watch.",
+        `startServer: ${nodeExe} not found -- assuming dev mode, backend is already running via tsx watch.`,
       );
     }
     return;

@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { existsSync, mkdirSync } from "fs";
+import { homedir } from "os";
 import { dirname, join } from "path";
 import * as schema from "./schema";
 
@@ -23,12 +24,25 @@ import * as schema from "./schema";
 const packagedNodeDir = join(__dirname, "..", "..", "..", "node");
 // Windows ships node.exe, Linux/macOS ship a plain "node" binary -- check
 // for either so packaged-vs-dev detection works on every platform.
+// The official Node tarballs unpack to <dir>/bin/node, so that's the path
+// the Linux/macOS bootstrap actually produces -- checking only <dir>/node
+// (which never exists there) made packaged Linux builds think they were dev.
 const isPackaged =
   existsSync(join(packagedNodeDir, "node.exe")) ||
+  existsSync(join(packagedNodeDir, "bin", "node")) ||
   existsSync(join(packagedNodeDir, "node"));
 
+// Windows keeps data beside the install (<install>/data). On Linux/macOS the
+// install lives in root-owned /opt/beacon, which a normal user can't write
+// to, so packaged builds use the per-user XDG data dir instead (this is
+// also what the .deb's postinst/prerm scripts already assume).
+const userDataDir =
+  process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
+
 const DB_PATH = isPackaged
-  ? join(__dirname, "..", "..", "..", "..", "data", "beacon.db")
+  ? process.platform === "win32"
+    ? join(__dirname, "..", "..", "..", "..", "data", "beacon.db")
+    : join(userDataDir, "beacon", "beacon.db")
   : join(__dirname, "..", "..", "beacon.db");
 
 // Unlike DB_PATH, this is the same relative depth in both layouts: the

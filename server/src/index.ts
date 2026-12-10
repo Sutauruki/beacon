@@ -2,25 +2,64 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { randomBytes } from "crypto";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, inArray } from "drizzle-orm";
 import { ensureCloudflaredInstalled } from "./cloudflared/installer";
 import { startTunnel, stopTunnel, listTunnels } from "./tunnels/manager";
-import { startProxy, stopProxy, getProxyPort } from "./proxy/proxy";
+import { startProxy, stopProxy } from "./proxy/proxy";
 import { db, tunnels, trafficLogs, trafficLogSnapshots } from "./db/client";
 import { registerClient, broadcast } from "./ws/broadcaster";
 import { startRollupScheduler } from "./jobs/rollup";
 
 const fastify = Fastify({ logger: true });
 
+const API_PORT = 4000;
+
+// Only Beacon's own UI may talk to this API from a browser: the packaged
+// Neutralino window (fixed port 32100 in neutralino.config.json) and the Vite
+// dev server. Reflecting *any* origin (the old `origin: true`) let any website
+// the user visited call POST /tunnels and publish arbitrary local ports to the
+// internet. Requests with no Origin header (curl, non-browser clients) pass.
+const ALLOWED_ORIGINS = new Set([
+  "http://localhost:32100",
+  "http://127.0.0.1:32100",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+]);
+const ALLOWED_HOSTS = new Set([
+  `localhost:${API_PORT}`,
+  `127.0.0.1:${API_PORT}`,
+  `[::1]:${API_PORT}`,
+]);
+
+function isAllowedOrigin(origin: string | undefined): boolean {
+  return !origin || ALLOWED_ORIGINS.has(origin);
+}
+
 fastify.register(cors, {
-  origin: true, // reflects the request's origin — fine for a local-only dev tool; tighten later if needed
+  origin: (origin, cb) => cb(null, isAllowedOrigin(origin)),
   methods: ["GET", "POST", "DELETE", "OPTIONS"],
+});
+
+// Blocks DNS-rebinding: a hostile page can point its own domain at 127.0.0.1
+// and then reach this server as "same origin", so also require a loopback
+// Host header.
+fastify.addHook("onRequest", async (req, reply) => {
+  const host = req.headers.host;
+  if (!host || !ALLOWED_HOSTS.has(host)) {
+    return reply.status(403).send({ error: "forbidden host" });
+  }
 });
 
 fastify.register(websocket);
 
 fastify.register(async (instance) => {
-  instance.get("/ws", { websocket: true }, (socket) => {
+  instance.get("/ws", { websocket: true }, (socket, req) => {
+    // Browsers don't apply CORS to WebSockets, so check Origin by hand --
+    // otherwise any website could stream live traffic logs from this server.
+    if (!isAllowedOrigin(req.headers.origin)) {
+      socket.close(1008, "origin not allowed");
+      return;
+    }
     registerClient(socket);
   });
 });
@@ -63,8 +102,15 @@ async function snapshotTunnelLogs(tunnelId: string) {
 fastify.post<{ Body: { port: number } }>("/tunnels", async (req, reply) => {
   const { port } = req.body;
 
-  if (!port || typeof port !== "number") {
-    return reply.status(400).send({ error: "port (number) is required" });
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return reply
+      .status(400)
+      .send({ error: "port must be an integer between 1 and 65535" });
+  }
+  if (port === API_PORT) {
+    return reply
+      .status(400)
+      .send({ error: "that's Beacon's own port — pick the app you want to share" });
   }
 
   const id = randomBytes(4).toString("hex");
@@ -79,7 +125,15 @@ fastify.post<{ Body: { port: number } }>("/tunnels", async (req, reply) => {
 
   broadcast({ type: "tunnel", tunnel: await getRecord(id) });
 
-  const proxyPort = startProxy(id, port);
+  let proxyPort: number;
+  try {
+    proxyPort = await startProxy(id, port);
+  } catch (err) {
+    fastify.log.error(err, `Failed to start proxy for tunnel ${id}`);
+    await db.update(tunnels).set({ status: "down" }).where(eq(tunnels.id, id));
+    broadcast({ type: "tunnel", tunnel: await getRecord(id) });
+    return reply.status(500).send({ error: "could not start the local proxy" });
+  }
 
   startTunnel(
     id,
@@ -123,6 +177,11 @@ fastify.delete<{ Params: { id: string } }>(
     const record = await getRecord(id);
     if (!record) {
       return reply.status(404).send({ error: "tunnel not found" });
+    }
+
+    // Already stopped: don't snapshot the same logs a second time.
+    if (record.status === "stopped") {
+      return reply.send(record);
     }
 
     // Best-effort: kill the process if we still have a handle on it.
@@ -194,7 +253,14 @@ async function start() {
   fastify.log.info("Checking for cloudflared...");
   await ensureCloudflaredInstalled();
 
-  await fastify.listen({ port: 4000 });
+  // After a crash or hard kill nothing is actually running, but the DB still
+  // says "starting"/"live" -- the UI would show those tunnels as up forever.
+  await db
+    .update(tunnels)
+    .set({ status: "down" })
+    .where(inArray(tunnels.status, ["starting", "live"]));
+
+  await fastify.listen({ port: API_PORT });
   startRollupScheduler();
 }
 

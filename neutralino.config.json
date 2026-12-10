@@ -32,7 +32,9 @@
     "binaryName": "beacon",
     "resourcesPath": "/vite-src/dist/",
     "extensionsPath": "/extensions/",
-    "copyItems": ["/runtime"],
+    "copyItems": [
+      "/runtime"
+    ],
     "frontendLibrary": {
       "patchFile": "/vite-src/index.html",
       "devUrl": "http://localhost:5173",
@@ -41,6 +43,6 @@
       "devCommand": "npm run dev",
       "buildCommand": "node ../installer/build-cmd-dispatch.mjs"
     },
-    "binaryVersion": "6.8.0"
+    "binaryVersion": "6.9.0"
   }
 }
