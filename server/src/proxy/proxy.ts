@@ -4,12 +4,6 @@ import geoip from "geoip-lite";
 import { db, trafficLogs } from "../db/client";
 import { broadcast } from "../ws/broadcaster";
 
-const PROXY_PORT_OFFSET = 10000;
-
-export function getProxyPort(localPort: number): number {
-  return localPort + PROXY_PORT_OFFSET;
-}
-
 interface RunningProxy {
   server: http.Server;
   tunnelId: string;
@@ -17,12 +11,45 @@ interface RunningProxy {
 
 const proxies = new Map<string, RunningProxy>();
 
-export function startProxy(tunnelId: string, localPort: number): number {
-  const proxyPort = getProxyPort(localPort);
+const LOOPBACK_HOSTS = ["127.0.0.1", "::1"];
 
-  const server = http.createServer((clientReq, clientRes) => {
+function canConnect(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host, port });
+    const done = (ok: boolean) => {
+      sock.destroy();
+      resolve(ok);
+    };
+    sock.setTimeout(1000, () => done(false));
+    sock.once("connect", () => done(true));
+    sock.once("error", () => done(false));
+  });
+}
+
+export async function startProxy(
+  tunnelId: string,
+  localPort: number,
+): Promise<number> {
+  // Local apps may bind IPv4-only or IPv6-only (Vite on newer Node often
+  // binds ::1). Probe once, remember the answer, and forget it if the app
+  // later refuses connections (e.g. it was restarted on the other family).
+  // Probing *before* sending anything means the request body is never
+  // consumed by a failed first attempt -- the old connect-then-retry path
+  // silently dropped POST/PUT bodies on the IPv6 retry.
+  let upstreamHost: string | null = null;
+  const resolveUpstreamHost = async (): Promise<string | null> => {
+    if (upstreamHost) return upstreamHost;
+    for (const host of LOOPBACK_HOSTS) {
+      if (await canConnect(host, localPort)) {
+        upstreamHost = host;
+        return host;
+      }
+    }
+    return null;
+  };
+
+  const server = http.createServer(async (clientReq, clientRes) => {
     const startTime = Date.now();
-    const chunks: Buffer[] = [];
 
     // Visitor's connection resetting mid-request (ECONNRESET etc.) is
     // normal over a tunnel -- without this handler it's an unhandled
@@ -34,7 +61,14 @@ export function startProxy(tunnelId: string, localPort: number): number {
       );
     });
 
-    const attemptRequest = (host: string, isRetry: boolean) => {
+    const host = await resolveUpstreamHost();
+    if (!host) {
+      clientRes.writeHead(502);
+      clientRes.end("Bad Gateway — local app unreachable");
+      return;
+    }
+
+    {
       const proxyReq = http.request(
         {
           host,
@@ -45,15 +79,18 @@ export function startProxy(tunnelId: string, localPort: number): number {
         },
         (proxyRes) => {
           clientRes.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
-          proxyRes.on("data", (chunk) => chunks.push(chunk));
+
+          // Count bytes instead of collecting chunks -- buffering whole
+          // responses just to read their length ate memory on big downloads.
+          let bytesTransferred = 0;
+          proxyRes.on("data", (chunk: Buffer) => {
+            bytesTransferred += chunk.length;
+          });
+          proxyRes.on("error", () => clientRes.destroy());
           proxyRes.pipe(clientRes);
 
           proxyRes.on("end", () => {
             const responseTimeMs = Date.now() - startTime;
-            const bytesTransferred = chunks.reduce(
-              (sum, c) => sum + c.length,
-              0,
-            );
 
             // cloudflared connects to us over localhost, so the raw socket
             // address is always cloudflared's own connection, never the real
@@ -88,35 +125,25 @@ export function startProxy(tunnelId: string, localPort: number): number {
       );
 
       proxyReq.on("error", (err: NodeJS.ErrnoException) => {
-        // Local app may only be bound to one loopback family (IPv4 or IPv6).
-        // First attempt uses 127.0.0.1 — if that's refused, retry once on ::1
-        // before giving up. Covers Vite and similar tools that bind IPv6-only.
-        if (!isRetry && err.code === "ECONNREFUSED") {
-          attemptRequest("::1", true);
+        if (err.code === "ECONNREFUSED") upstreamHost = null; // re-probe next time
+        console.error(`Proxy error for tunnel ${tunnelId}:`, err.message);
+        if (clientRes.headersSent) {
+          clientRes.destroy(); // too late for a 502 -- headers already went out
           return;
         }
-        console.error(`Proxy error for tunnel ${tunnelId}:`, err.message);
         clientRes.writeHead(502);
         clientRes.end("Bad Gateway — local app unreachable");
       });
 
       clientReq.pipe(proxyReq);
-    };
-
-    attemptRequest("127.0.0.1", false);
+    }
   });
 
   server.on("error", (err: NodeJS.ErrnoException) => {
     // Without this handler, an unhandled 'error' event on a Node server
     // crashes the entire process — this is what took down the whole app
     // when a leaked proxy from a failed tunnel left the port occupied.
-    if (err.code === "EADDRINUSE") {
-      console.error(
-        `Proxy port ${proxyPort} for tunnel ${tunnelId} is already in use — a previous tunnel on this port may not have been cleaned up properly.`,
-      );
-    } else {
-      console.error(`Proxy server error for tunnel ${tunnelId}:`, err.message);
-    }
+    console.error(`Proxy server error for tunnel ${tunnelId}:`, err.message);
     proxies.delete(tunnelId);
   });
 
@@ -139,7 +166,11 @@ export function startProxy(tunnelId: string, localPort: number): number {
 
     let proxySocket: net.Socket | undefined;
 
-    const attemptUpgrade = (host: string, isRetry: boolean) => {
+    resolveUpstreamHost().then((host) => {
+      if (!host) {
+        clientSocket.destroy();
+        return;
+      }
       const sock = net.connect(localPort, host, () => {
         const headerLines = Object.entries(req.headers)
           .flatMap(([key, value]) =>
@@ -158,27 +189,31 @@ export function startProxy(tunnelId: string, localPort: number): number {
       proxySocket = sock;
 
       sock.on("error", (err: NodeJS.ErrnoException) => {
-        // Same IPv4/IPv6 fallback reasoning as the request path above.
-        if (!isRetry && err.code === "ECONNREFUSED") {
-          attemptUpgrade("::1", true);
-          return;
-        }
+        if (err.code === "ECONNREFUSED") upstreamHost = null;
         console.error(
           `Proxy upgrade error for tunnel ${tunnelId}:`,
           err.message,
         );
         clientSocket.destroy();
       });
-    };
-
-    attemptUpgrade("127.0.0.1", false);
+    });
   });
 
-  server.listen(proxyPort, "127.0.0.1", () => {
-    console.log(
-      `Proxy for tunnel ${tunnelId} listening on 127.0.0.1:${proxyPort}`,
-    );
+  // Port 0 = let the OS pick a free port. The old localPort + 10000 scheme
+  // collided when two tunnels shared a port and overflowed past 65535 for
+  // local ports above 55535.
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
   });
+
+  const proxyPort = (server.address() as net.AddressInfo).port;
+  console.log(
+    `Proxy for tunnel ${tunnelId} listening on 127.0.0.1:${proxyPort}`,
+  );
 
   proxies.set(tunnelId, { server, tunnelId });
   return proxyPort;

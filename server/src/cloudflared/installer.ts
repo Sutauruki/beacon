@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, createWriteStream, chmodSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  createWriteStream,
+  chmodSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "fs";
 import { join } from "path";
 import https from "https";
 
@@ -11,31 +19,66 @@ function notReady(platform: string): never {
   process.exit(1);
 }
 
+// A real cloudflared build is ~30 MB; anything tiny is a failed/partial download.
+const MIN_BINARY_BYTES = 1_000_000;
+
+function hasBinary(path: string): boolean {
+  try {
+    return existsSync(path) && statSync(path).size > MIN_BINARY_BYTES;
+  } catch {
+    return false;
+  }
+}
+
+// Downloads to <path>.part and only renames into place once the whole file
+// arrived. Writing straight to the final path meant any failed or interrupted
+// download left a 0-byte file there, and every later launch saw "exists" and
+// skipped the download -- permanently broken until the user deleted it.
 function download(path: string, url: string): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!existsSync(BIN_DIR)) mkdirSync(BIN_DIR, { recursive: true });
 
     console.log("cloudflared not found — downloading...");
-    const file = createWriteStream(path);
-    const request = (u: string) => {
+    const tmpPath = `${path}.part`;
+
+    const fail = (err: Error) => {
+      rmSync(tmpPath, { force: true });
+      reject(err);
+    };
+
+    const request = (u: string, redirects = 0) => {
+      if (redirects > 5) return fail(new Error("Too many redirects"));
       https
         .get(u, (res) => {
-          if (res.statusCode === 302 || res.statusCode === 301) {
-            request(res.headers.location as string);
+          const status = res.statusCode ?? 0;
+          if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
+            res.resume();
+            request(res.headers.location, redirects + 1);
             return;
           }
-          if (res.statusCode !== 200) {
-            reject(new Error(`Download failed: HTTP ${res.statusCode}`));
+          if (status !== 200) {
+            res.resume();
+            fail(new Error(`Download failed: HTTP ${status}`));
             return;
           }
+          const file = createWriteStream(tmpPath);
+          file.on("error", fail);
+          res.on("error", fail);
           res.pipe(file);
           file.on("finish", () => {
-            file.close();
-            console.log("cloudflared downloaded to", path);
-            resolve(path);
+            file.close((closeErr) => {
+              if (closeErr) return fail(closeErr);
+              try {
+                renameSync(tmpPath, path);
+              } catch (err) {
+                return fail(err as Error);
+              }
+              console.log("cloudflared downloaded to", path);
+              resolve(path);
+            });
           });
         })
-        .on("error", reject);
+        .on("error", fail);
     };
     request(url);
   });
@@ -47,7 +90,7 @@ const WIN_URL =
   "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe";
 
 function ensureWin(): Promise<string> {
-  if (existsSync(WIN_PATH)) return Promise.resolve(WIN_PATH);
+  if (hasBinary(WIN_PATH)) return Promise.resolve(WIN_PATH);
   return download(WIN_PATH, WIN_URL);
 }
 
@@ -67,7 +110,7 @@ function linuxUrl(): string {
 }
 
 async function ensureLinux(): Promise<string> {
-  if (!existsSync(LINUX_PATH)) {
+  if (!hasBinary(LINUX_PATH)) {
     await download(LINUX_PATH, linuxUrl());
   }
   // Always (re-)apply, not just after a fresh download -- covers a binary
@@ -86,8 +129,8 @@ export function getCloudflaredPath(): string {
 }
 
 export function isCloudflaredInstalled(): boolean {
-  if (process.platform === "win32") return existsSync(WIN_PATH);
-  if (process.platform === "linux") return existsSync(LINUX_PATH);
+  if (process.platform === "win32") return hasBinary(WIN_PATH);
+  if (process.platform === "linux") return hasBinary(LINUX_PATH);
   notReady(process.platform);
 }
 

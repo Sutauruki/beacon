@@ -76,17 +76,26 @@ export function startTunnel(
     console.log(`[cloudflared:${id}] ${chunk.toString().trim()}`);
   });
 
-  proc.on("exit", (code) => {
+  // 'exit' and 'error' can both fire (or only 'error', if the binary never
+  // spawned) -- make sure the caller's onExit cleanup runs exactly once.
+  let finished = false;
+  const finish = (code: number | null) => {
+    if (finished) return;
+    finished = true;
     tunnel.status = tunnel.intentionalStop ? "stopped" : "down";
     tunnels.delete(id);
     onExit(code, tunnel.status);
-  });
+  };
+
+  proc.on("exit", (code) => finish(code));
 
   proc.on("error", (err) => {
-    // Most common cause: cloudflared not found on PATH
+    // Spawn failure (missing/non-executable binary, EACCES...): Node never
+    // emits 'exit' in that case, so without finishing here the tunnel stayed
+    // "starting" forever and its proxy stayed bound.
     console.error(`[cloudflared:${id}] failed to start:`, err.message);
-    tunnel.status = "down";
-    tunnels.delete(id);
+    onError?.(`Couldn't start cloudflared: ${err.message}`);
+    finish(null);
   });
 }
 
