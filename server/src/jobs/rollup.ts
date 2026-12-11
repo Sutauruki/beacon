@@ -1,7 +1,7 @@
 import { lt } from "drizzle-orm";
 import { db, trafficLogs, trafficRollups } from "../db/client";
 
-const RAW_LOG_RETENTION_MS = 0.5 * 60 * 60 * 1000; // 30min
+const RAW_LOG_RETENTION_MS = 48 * 60 * 60 * 1000; // 48h
 
 // Floors a timestamp down to the start of its minute — the bucket key.
 function toMinuteBucket(date: Date): number {

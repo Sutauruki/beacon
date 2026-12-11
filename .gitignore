@@ -49,6 +49,9 @@ dist-ssr
 *.tsbuildinfo
 
 package-lock.json
+# bootstrap.sh/.ps1 run `npm ci` against this one at install time, and the
+# slim build fails without it -- it must be committed.
+!server/package-lock.json
 
 *.md
 !README.md

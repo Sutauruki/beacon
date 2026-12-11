@@ -135,7 +135,6 @@ function download(
             fail(new Error(`Download failed: HTTP ${status}`));
             return;
           }
-
           const total = Number(res.headers["content-length"]) || 0;
           let received = 0;
           let lastLogged = -1;
@@ -150,7 +149,6 @@ function download(
               console.log(`cloudflared: ${percent}%`);
             }
           });
-
           const file = createWriteStream(tmpPath);
           file.on("error", fail);
           res.on("error", fail);
@@ -163,6 +161,7 @@ function download(
               } catch (err) {
                 return fail(err as Error);
               }
+              console.log("cloudflared downloaded to", path);
               resolve(path);
             });
           });
