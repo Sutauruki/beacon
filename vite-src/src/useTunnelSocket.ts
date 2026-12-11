@@ -11,6 +11,8 @@ interface Handlers {
   onTunnel?: (tunnel: Tunnel) => void;
   onLog?: (tunnelId: string, log: TrafficLog) => void;
   onError?: (tunnelId: string, message: string) => void;
+  onOpen?: () => void;
+  onClose?: () => void;
 }
 
 export function useTunnelSocket(handlers: Handlers) {
@@ -23,6 +25,8 @@ export function useTunnelSocket(handlers: Handlers) {
 
     function connect() {
       socket = new WebSocket(`${WS_BASE}/ws`);
+
+      socket.onopen = () => handlersRef.current.onOpen?.();
 
       socket.onmessage = (event) => {
         try {
@@ -40,6 +44,7 @@ export function useTunnelSocket(handlers: Handlers) {
       // If the connection drops (server restart, network blip), retry —
       // this matters a lot during dev since the server restarts often.
       socket.onclose = () => {
+        handlersRef.current.onClose?.();
         reconnectTimer = setTimeout(connect, 2000);
       };
     }

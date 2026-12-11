@@ -1,33 +1,29 @@
-import { useEffect, useState } from "react";
-import TunnelList from "./components/TunnelList";
-import AnalyticsDetail from "./components/AnalyticsDetail";
-import TunnelHistory from "./components/TunnelHistory";
-import StoppedTunnelDetail from "./components/StoppedTunnelDetail";
-import { useTunnelSocket } from "./useTunnelSocket";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { WifiOff } from "lucide-react";
 import { API_BASE } from "./api";
+import TitleBar from "./components/TitleBar";
+import Sidebar from "./components/Sidebar";
+import StatusBar from "./components/StatusBar";
+import { SetupError, StartingSplash } from "./components/Splash";
+import { ToastProvider } from "./components/Toasts";
+import { TunnelsProvider, useTunnels } from "./state/tunnels";
+import NewTunnelView from "./views/NewTunnelView";
+import LiveTunnelView from "./views/LiveTunnelView";
+import StoppedTunnelView from "./views/StoppedTunnelView";
+import HistoryView from "./views/HistoryView";
 
-type View =
-  | { screen: "list" }
-  | { screen: "live"; tunnelId: string }
-  | { screen: "history" }
-  | { screen: "stopped"; tunnelId: string };
+type Selection =
+  | { kind: "new" }
+  | { kind: "tunnel"; id: string; fromHistory?: boolean }
+  | { kind: "history" };
 
 export default function App() {
-  const [view, setView] = useState<View>({ screen: "list" });
-  const [banner, setBanner] = useState<string | null>(null);
-  // Separate from `banner` on purpose: this one never auto-dismisses.
-  // If startServer() couldn't launch the backend at all (broken slim
-  // install, antivirus quarantine, etc.), nothing in the app will work
-  // until that's fixed, so this shouldn't disappear after 5 seconds like
-  // a transient WS blip does.
+  // Never auto-dismisses: if the backend couldn't be launched at all
+  // (broken install, antivirus quarantine...) nothing else will work.
   const [setupError, setSetupError] = useState<string | null>(null);
-
-  // Cold start isn't instant: node.exe has to boot, load better-sqlite3,
-  // run migrations, check/spawn cloudflared, THEN start listening. That
-  // gap used to be invisible -- the dashboard rendered immediately,
-  // hammered a dead backend with fetches, and looked broken. Poll until
-  // the backend actually answers, and show a real "starting up" screen
-  // in the meantime instead of a wall of console errors under a blank UI.
+  // Cold start isn't instant (node boots, runs migrations, checks
+  // cloudflared), so poll until the backend answers and show a proper
+  // "starting" screen meanwhile instead of a wall of failed fetches.
   const [serverReady, setServerReady] = useState(false);
   const [startupMs, setStartupMs] = useState(0);
 
@@ -36,12 +32,11 @@ export default function App() {
       setSetupError((e as CustomEvent<string>).detail);
     }
     window.addEventListener("beacon:launch-error", handleLaunchError);
-    return () =>
-      window.removeEventListener("beacon:launch-error", handleLaunchError);
+    return () => window.removeEventListener("beacon:launch-error", handleLaunchError);
   }, []);
 
   useEffect(() => {
-    if (setupError) return; // already known broken, no point polling
+    if (setupError) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const startedAt = Date.now();
@@ -55,140 +50,137 @@ export default function App() {
           return;
         }
       } catch {
-        // Not up yet -- expected during cold start, keep polling.
+        // not up yet -- expected during cold start
       }
       setStartupMs(Date.now() - startedAt);
       timer = setTimeout(probe, 500);
     }
 
-    probe();
+    void probe();
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
   }, [setupError]);
 
-  useTunnelSocket({
-    onError: (_id, message) => {
-      setBanner(message);
-      setTimeout(() => setBanner(null), 5000);
-    },
-  });
+  return (
+    <ToastProvider>
+      <div className="flex h-full flex-col">
+        <TitleBar />
+        {setupError ? (
+          <>
+            <SetupError message={setupError} />
+            <StatusBar connected={false} activeCount={0} ready={false} />
+          </>
+        ) : !serverReady ? (
+          <>
+            <StartingSplash elapsedMs={startupMs} />
+            <StatusBar connected={false} activeCount={0} ready={false} />
+          </>
+        ) : (
+          <TunnelsProvider>
+            <Main />
+          </TunnelsProvider>
+        )}
+      </div>
+    </ToastProvider>
+  );
+}
 
-  // Instant local signal — doesn't replace the backend's authoritative
-  // detection (that catches cloudflared actually failing to reach
-  // Cloudflare), but gives immediate feedback the moment the OS reports
-  // the network is down, without waiting on a tunnel attempt at all.
+function Main() {
+  const { tunnels, loaded, connected, setup } = useTunnels();
+  const [sel, setSel] = useState<Selection>({ kind: "new" });
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const initialised = useRef(false);
+
+  const active = tunnels
+    .filter((t) => t.status === "live" || t.status === "starting")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const past = tunnels.filter((t) => t.status === "stopped" || t.status === "down");
+
+  // First load: open the first running tunnel, if there is one.
   useEffect(() => {
-    function handleOffline() {
-      setBanner("You're offline — check your internet connection.");
-    }
-    function handleOnline() {
-      setBanner(null);
-    }
-    window.addEventListener("offline", handleOffline);
-    window.addEventListener("online", handleOnline);
+    if (!loaded || initialised.current) return;
+    initialised.current = true;
+    if (active.length > 0) setSel({ kind: "tunnel", id: active[0].id });
+  }, [loaded, active]);
+
+  useEffect(() => {
+    const off = () => setOffline(true);
+    const on = () => setOffline(false);
+    window.addEventListener("offline", off);
+    window.addEventListener("online", on);
     return () => {
-      window.removeEventListener("offline", handleOffline);
-      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", off);
+      window.removeEventListener("online", on);
     };
   }, []);
 
-  if (setupError) {
-    return (
-      <div className="min-h-screen flex items-center justify-center px-lg">
-        <div className="max-w-md text-center">
-          <p className="font-headline-sm text-headline-sm text-on-surface mb-sm">
-            Beacon couldn't start
-          </p>
-          <p className="font-body-sm text-on-surface-variant">{setupError}</p>
-        </div>
-      </div>
-    );
-  }
+  const select = useCallback((id: string) => setSel({ kind: "tunnel", id }), []);
 
-  if (!serverReady) {
-    return (
-      <div className="min-h-screen flex items-center justify-center px-lg">
-        <div className="max-w-md text-center">
-          <p className="font-headline-sm text-headline-sm text-on-surface mb-sm">
-            Starting Beacon…
-          </p>
-          <p className="font-body-sm text-on-surface-variant">
-            {startupMs < 8000
-              ? "Getting the local server up and running."
-              : startupMs < 20000
-                ? "Still starting up — this can take a few extra seconds on first launch."
-                : "This is taking longer than usual. If it doesn't finish soon, check the server logs or try restarting Beacon."}
-          </p>
-        </div>
-      </div>
+  // Keyboard: Ctrl+N new tunnel, Ctrl+1..9 jump to a running tunnel
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        setSel({ kind: "new" });
+      } else if (/^[1-9]$/.test(e.key)) {
+        const t = active[Number(e.key) - 1];
+        if (t) {
+          e.preventDefault();
+          select(t.id);
+        }
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, select]);
+
+  const selTunnel = sel.kind === "tunnel" ? tunnels.find((t) => t.id === sel.id) : undefined;
+
+  let view;
+  if (!loaded) {
+    view = <div className="flex-1" />;
+  } else if (sel.kind === "history") {
+    view = <HistoryView past={past} onSelect={(id) => setSel({ kind: "tunnel", id, fromHistory: true })} />;
+  } else if (selTunnel && (selTunnel.status === "live" || selTunnel.status === "starting")) {
+    view = <LiveTunnelView key={selTunnel.id} tunnel={selTunnel} />;
+  } else if (selTunnel && sel.kind === "tunnel") {
+    view = (
+      <StoppedTunnelView
+        key={selTunnel.id}
+        tunnel={selTunnel}
+        onBack={sel.fromHistory ? () => setSel({ kind: "history" }) : undefined}
+        onRestarted={select}
+      />
     );
+  } else {
+    view = <NewTunnelView onCreated={select} />;
   }
 
   return (
     <>
-      <header className="bg-surface border-b border-outline-variant z-50 sticky top-0">
-        <div className="flex justify-between items-center w-full px-lg max-w-container-max mx-auto h-14">
-          <div className="flex items-center gap-xl">
-            <span className="font-display text-2xl font-bold text-on-surface tracking-tight">
-              Beacon
-            </span>
-            <nav className="flex items-center gap-lg">
-              <a
-                className={`font-headline-sm text-headline-sm pb-1 transition-colors ${
-                  view.screen === "list"
-                    ? "text-primary border-b-2 border-primary"
-                    : "text-on-surface-variant hover:bg-surface-container-high px-2 py-1 rounded"
-                }`}
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setView({ screen: "list" });
-                }}
-              >
-                Tunnels
-              </a>
-            </nav>
-          </div>
-        </div>
-      </header>
-
-      {/* Distraction-free offline/error banner — thin, auto-dismissing, no modal */}
-      {banner && (
-        <div className="bg-error-container/20 border-b border-error/30 text-error text-center py-2 font-body-sm banner-in">
-          {banner}
+      {offline && (
+        <div className="flex h-8 flex-none items-center justify-center gap-2 border-b border-warn/30 bg-warn/10 text-sm text-warn">
+          <WifiOff size={14} />
+          You're offline. Tunnels need an internet connection.
         </div>
       )}
-
-      {view.screen === "list" && (
-        <TunnelList
-          onSelectTunnel={(id) => setView({ screen: "live", tunnelId: id })}
-          onViewHistory={() => setView({ screen: "history" })}
+      <div className="flex min-h-0 flex-1">
+        <Sidebar
+          active={active}
+          pastCount={past.length}
+          selectedId={sel.kind === "tunnel" && !sel.fromHistory ? sel.id : null}
+          newSelected={sel.kind === "new" || (loaded && sel.kind === "tunnel" && !selTunnel)}
+          historySelected={sel.kind === "history" || (sel.kind === "tunnel" && !!sel.fromHistory)}
+          onNew={() => setSel({ kind: "new" })}
+          onSelect={select}
+          onHistory={() => setSel({ kind: "history" })}
         />
-      )}
-
-      {view.screen === "live" && (
-        <AnalyticsDetail
-          tunnelId={view.tunnelId}
-          onBack={() => setView({ screen: "list" })}
-        />
-      )}
-
-      {view.screen === "history" && (
-        <TunnelHistory
-          onSelectTunnel={(id) => setView({ screen: "stopped", tunnelId: id })}
-          onBack={() => setView({ screen: "list" })}
-        />
-      )}
-
-      {view.screen === "stopped" && (
-        <StoppedTunnelDetail
-          tunnelId={view.tunnelId}
-          onBack={() => setView({ screen: "history" })}
-          onRestarted={(newId) => setView({ screen: "live", tunnelId: newId })}
-        />
-      )}
+        <main className="flex min-w-0 flex-1 flex-col bg-canvas">{view}</main>
+      </div>
+      <StatusBar connected={connected} activeCount={active.length} ready setup={setup} />
     </>
   );
 }

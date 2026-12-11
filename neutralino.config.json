@@ -13,19 +13,28 @@
     "filesystem.readDirectory",
     "filesystem.getStats",
     "os.spawnProcess",
-    "os.updateSpawnedProcess"
+    "os.updateSpawnedProcess",
+    "os.open",
+    "window.minimize",
+    "window.maximize",
+    "window.unmaximize",
+    "window.isMaximized",
+    "window.setDraggableRegion",
+    "window.unsetDraggableRegion"
   ],
   "singlePageServe": true,
   "modes": {
     "window": {
-      "title": "beacon",
-      "width": 800,
-      "height": 500,
-      "minWidth": 800,
-      "minHeight": 400,
+      "title": "Beacon",
+      "width": 1100,
+      "height": 700,
+      "minWidth": 860,
+      "minHeight": 540,
       "icon": "/vite-src/public/icon.png",
-      "enableInspector": true,
-      "exitProcessOnClose": false
+      "enableInspector": false,
+      "exitProcessOnClose": false,
+      "center": true,
+      "borderless": true
     }
   },
   "cli": {
@@ -44,5 +53,8 @@
       "buildCommand": "node ../installer/build-cmd-dispatch.mjs"
     },
     "binaryVersion": "6.9.0"
+  },
+  "globalVariables": {
+    "BEACON_FRAMELESS": "true"
   }
 }

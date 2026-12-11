@@ -3,7 +3,10 @@ import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { randomBytes } from "crypto";
 import { eq, desc, inArray } from "drizzle-orm";
-import { ensureCloudflaredInstalled } from "./cloudflared/installer";
+import {
+  getCloudflaredStatus,
+  startCloudflaredSetup,
+} from "./cloudflared/installer";
 import { startTunnel, stopTunnel, listTunnels } from "./tunnels/manager";
 import { startProxy, stopProxy } from "./proxy/proxy";
 import { db, tunnels, trafficLogs, trafficLogSnapshots } from "./db/client";
@@ -99,7 +102,22 @@ async function snapshotTunnelLogs(tunnelId: string) {
   );
 }
 
+fastify.get("/status", async () => ({ cloudflared: getCloudflaredStatus() }));
+
 fastify.post<{ Body: { port: number } }>("/tunnels", async (req, reply) => {
+  const cf = getCloudflaredStatus();
+  if (cf.state !== "ready") {
+    if (cf.state === "error") {
+      startCloudflaredSetup().catch(() => {}); // retry in the background
+    }
+    return reply.status(503).send({
+      error:
+        cf.state === "error"
+          ? `Couldn't download the tunnel component (${cf.error}). Check your internet connection -- Beacon is retrying.`
+          : `Beacon is still downloading its tunnel component${cf.percent != null ? ` (${cf.percent}%)` : ""}. Try again in a moment.`,
+    });
+  }
+
   const { port } = req.body;
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -250,8 +268,14 @@ fastify.get("/tunnels/:id/snapshot", async (req, reply) => {
 });
 
 async function start() {
+  // Don't block startup on this: if cloudflared has to be downloaded the app
+  // used to sit on its "Starting" screen for the whole download (and never
+  // came up at all if it failed). Listen right away and report progress via
+  // GET /status instead; POST /tunnels answers 503 until it's ready.
   fastify.log.info("Checking for cloudflared...");
-  await ensureCloudflaredInstalled();
+  startCloudflaredSetup().catch((err) =>
+    fastify.log.error(err, "cloudflared setup failed"),
+  );
 
   // After a crash or hard kill nothing is actually running, but the DB still
   // says "starting"/"live" -- the UI would show those tunnels as up forever.

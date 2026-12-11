@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html class="dark" lang="en">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
     <title>Beacon</title>
 
     <!-- Defines window.NL_PORT / NL_TOKEN / NL_PATH etc. before main.tsx runs.
@@ -23,16 +23,8 @@
          below. -->
     <script src="http://localhost:32100/__neutralino_globals.js"></script>
 
-    <link
-      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
-      rel="stylesheet"
-    />
-    <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Geist:wght@400;600;800&display=swap"
-      rel="stylesheet"
-    />
   </head>
-  <body class="font-body-md text-on-surface selection:bg-primary selection:text-on-primary">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
