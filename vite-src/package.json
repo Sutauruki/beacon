@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev2": "concurrently \"vite\" \"cd ../server; npx tsx watch src/index.ts\"",
+    "dev2": "concurrently \"vite\" \"npm --prefix ../server run dev\"",
     "build:frontend": "tsc -b && vite build && node scripts/copy-server-bundle.cjs",
     "build:frontend:slim": "tsc -b && vite build && node scripts/copy-server-bundle-slim.cjs",
     "build:backend": "cd ../server && npm run build",
@@ -14,7 +14,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@neutralinojs/lib": "^6.8.0",
+    "lucide-react": "^1.89.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

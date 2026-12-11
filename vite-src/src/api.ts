@@ -54,17 +54,29 @@ export async function fetchTunnels(): Promise<Tunnel[]> {
   return res.json();
 }
 
+// The server answers failures with { error: "..." } -- show that, not a
+// generic message, so "port must be between 1 and 65535" actually reaches the user.
+async function errorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json();
+    if (body && typeof body.error === "string") return body.error;
+  } catch {
+    // not JSON -- fall through
+  }
+  return fallback;
+}
+
 export async function createTunnel(port: number): Promise<Tunnel> {
   const res = await fetch(`${API_BASE}/tunnels`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ port }),
   });
-  if (!res.ok) throw new Error("Failed to create tunnel");
+  if (!res.ok) throw new Error(await errorMessage(res, "Couldn't start the tunnel"));
   return res.json();
 }
 
 export async function stopTunnel(id: string): Promise<void> {
   const res = await fetch(`${API_BASE}/tunnels/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error("Failed to stop tunnel");
+  if (!res.ok) throw new Error(await errorMessage(res, "Couldn't stop the tunnel"));
 }
