@@ -1,3 +1,4 @@
+import type { CloudflaredStatus } from "../api";
 import { Lamp } from "./ui";
 
 declare const NL_APPVERSION: string | undefined;
@@ -6,10 +7,12 @@ export default function StatusBar({
   connected,
   activeCount,
   ready,
+  setup,
 }: {
   connected: boolean;
   activeCount: number;
   ready: boolean;
+  setup?: CloudflaredStatus | null;
 }) {
   const version = typeof NL_APPVERSION !== "undefined" ? NL_APPVERSION : null;
   return (
@@ -18,6 +21,13 @@ export default function StatusBar({
         <Lamp state={!ready ? "starting" : connected ? "live" : "bad"} />
         {!ready ? "Starting…" : connected ? "Local server running" : "Reconnecting…"}
       </span>
+      {ready && setup && setup.state !== "ready" && (
+        <span className={setup.state === "error" ? "text-bad" : "text-lamp"}>
+          {setup.state === "error"
+            ? "Couldn't download the tunnel component. Retrying…"
+            : `Downloading tunnel component${setup.percent != null ? ` ${setup.percent}%` : "…"}`}
+        </span>
+      )}
       {ready && (
         <span className="tabular">
           {activeCount === 0

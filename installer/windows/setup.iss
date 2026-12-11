@@ -33,6 +33,11 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#MyAppExeName}
 PrivilegesRequired=lowest
+; Updating over an existing install: have Inno close a running Beacon first
+; instead of failing on locked files (PrepareToInstall below also stops the
+; Node backend and any cloudflared it started).
+CloseApplications=yes
+RestartApplications=no
 ; Smallest possible installer — Node.js + npm packages downloaded post-install
 DiskSpanning=no
 
@@ -72,6 +77,7 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch Beacon"; Flags: postinst
 Filename: "taskkill.exe"; Parameters: "/f /im {#MyAppExeName}"; Flags: runhidden skipifdoesntexist; RunOnceId: "KillBeacon"
 
 [UninstallDelete]
+Type: files; Name: "{app}\bootstrap.log"
 Type: filesandordirs; Name: "{app}\runtime\node"
 Type: filesandordirs; Name: "{app}\runtime\server\node_modules"
 Type: dirifempty; Name: "{app}\runtime\server"
@@ -83,25 +89,58 @@ begin
   Result := True;
 end;
 
+function BootstrapParams(const Extra: String): String;
+begin
+  Result := '-NoProfile -ExecutionPolicy Bypass -File "' +
+    ExpandConstant('{app}\bootstrap.ps1') + '" -BeaconDir "' +
+    ExpandConstant('{app}') + '"' + Extra;
+end;
+
+// Runs before files are copied. On an update the old Beacon may still be
+// running -- its window, the Node backend in runtime\node, and cloudflared
+// -- and any of them would keep files locked. Stop them all first.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Result := '';
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im {#MyAppExeName}', '',
+    SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('powershell.exe',
+    '-NoProfile -ExecutionPolicy Bypass -Command "Get-Process node,cloudflared ' +
+    '-ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' +
+    ExpandConstant('{app}') + '\*'' } | Stop-Process -Force"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
-  Params: String;
+  LogPath: String;
 begin
   if CurStep = ssPostInstall then
   begin
-    // Run bootstrap.ps1 here (rather than a declarative [Run] entry) so we
-    // can actually check whether it succeeded. The old [Run] version just
-    // executed it and moved on regardless of exit code -- a failed
-    // bootstrap (no internet, AV quarantine, better-sqlite3 needing VS
-    // Build Tools) would silently produce a "successful" install with a
-    // broken app underneath. The PowerShell window stays visible
-    // (SW_SHOW) so download progress is honest and transparent either way.
-    Params := '-NoProfile -ExecutionPolicy Bypass -File "' +
-      ExpandConstant('{app}\bootstrap.ps1') + '" -BeaconDir "' +
-      ExpandConstant('{app}') + '"';
+    LogPath := ExpandConstant('{app}\bootstrap.log');
 
-    if not Exec('powershell.exe', Params, '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
+    // 1) Silent check. On a typical update Node.js, the server's
+    //    dependencies and cloudflared from the previous version are all
+    //    still valid, so there is nothing to download and no PowerShell
+    //    window needs to open at all. (A visible window that opened,
+    //    printed "already installed" and vanished looked like the installer
+    //    "did nothing".)
+    WizardForm.StatusLabel.Caption := 'Checking Beacon''s runtime...';
+    if Exec('powershell.exe', BootstrapParams(' -CheckOnly'), '', SW_HIDE,
+       ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+      Exit;
+
+    // 2) Something is missing or out of date (first install, or an update
+    //    that changed Node / the server's dependencies): run the real
+    //    setup in a visible window so download progress is honest. It
+    //    only does the parts that are actually needed and logs to
+    //    bootstrap.log.
+    WizardForm.StatusLabel.Caption := 'Setting up Beacon''s runtime...';
+    if not Exec('powershell.exe', BootstrapParams(''), '', SW_SHOW,
+       ewWaitUntilTerminated, ResultCode) then
     begin
       MsgBox(
         'Could not launch the runtime setup script. Beacon will install, ' +
@@ -115,12 +154,12 @@ begin
       MsgBox(
         'Beacon''s runtime setup did not finish successfully (exit code ' +
         IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
-        'This usually means better-sqlite3 needs a C++ compiler -- install ' +
-        '"Desktop development with C++" from Visual Studio Build Tools, ' +
-        'then run bootstrap.ps1 manually from:' + #13#10 +
-        ExpandConstant('{app}') + #13#10 + #13#10 +
-        'Beacon will still launch, but tunnels won''t work until setup ' +
-        'finishes -- the app will show its own error message explaining this.',
+        'Details were saved to:' + #13#10 + LogPath + #13#10 + #13#10 +
+        'If it mentions better-sqlite3, install "Desktop development with ' +
+        'C++" from Visual Studio Build Tools, then run bootstrap.ps1 from:' +
+        #13#10 + ExpandConstant('{app}') + #13#10 + #13#10 +
+        'Beacon will still launch, and shows its own message until setup ' +
+        'finishes.',
         mbError, MB_OK
       );
     end;

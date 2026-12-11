@@ -88,7 +88,7 @@ export default function App() {
 }
 
 function Main() {
-  const { tunnels, loaded, connected } = useTunnels();
+  const { tunnels, loaded, connected, setup } = useTunnels();
   const [sel, setSel] = useState<Selection>({ kind: "new" });
   const [offline, setOffline] = useState(!navigator.onLine);
   const initialised = useRef(false);
@@ -180,7 +180,7 @@ function Main() {
         />
         <main className="flex min-w-0 flex-1 flex-col bg-canvas">{view}</main>
       </div>
-      <StatusBar connected={connected} activeCount={active.length} ready />
+      <StatusBar connected={connected} activeCount={active.length} ready setup={setup} />
     </>
   );
 }

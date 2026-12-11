@@ -6,8 +6,13 @@
 # install or first launch) to:
 #   1. Download portable Node.js to runtime/node/ (if missing/wrong version)
 #   2. Run npm ci --omit=dev in runtime/server/ (if missing)
-#   3. Pre-download cloudflared (best-effort; currently always warns on
-#      Linux since installer.linux.ts is a "not ready yet" stub)
+#   3. Pre-download cloudflared (best-effort; skipped if an earlier
+#      install already has it)
+#
+# Safe to run over an existing install (apt upgrade): every step checks
+# what is already in place and only redoes what is out of date. The server
+# dependencies are tracked by a stamp (lockfile hash + Node version), so they
+# are reinstalled after an update that changed either, and kept otherwise.
 #
 # Usage:
 #   ./bootstrap.sh [beacon_dir] [--force] [node_version]
@@ -101,8 +106,23 @@ fi
 
 # -- Step 2: npm install in server --
 
-if [ -d "$SERVER_MODULES" ] && [ -z "$FORCE" ]; then
-    write_success "Server dependencies already installed at $SERVER_MODULES"
+LOCKFILE="$SERVER_DIR/package-lock.json"
+STAMP_FILE="$SERVER_MODULES/.beacon-stamp"
+
+want_stamp() {
+    echo "$(sha256sum "$LOCKFILE" | cut -d' ' -f1)|node-$NODE_VERSION|$(uname -m)"
+}
+
+# True only if the installed deps match this version's lockfile + Node and
+# the native addon still loads (a Node bump breaks better-sqlite3 otherwise).
+deps_ready() {
+    [ -d "$SERVER_MODULES" ] && [ -f "$STAMP_FILE" ] && [ -f "$LOCKFILE" ] \
+        && [ "$(cat "$STAMP_FILE")" = "$(want_stamp)" ] \
+        && (cd "$SERVER_DIR" && "$NODE_BIN" -e "require('better-sqlite3')" >/dev/null 2>&1)
+}
+
+if [ -z "$FORCE" ] && deps_ready; then
+    write_success "Server dependencies already installed -- keeping them"
 else
     if [ ! -d "$SERVER_DIR" ]; then
         write_warn "$SERVER_DIR not found -- skipping npm install"
@@ -135,32 +155,43 @@ else
             write_error "Native module verification failed: $VERIFY"
         fi
         write_success "Native modules verified"
+        want_stamp > "$STAMP_FILE"
 
         popd > /dev/null
     fi
 fi
 
 # -- Step 3: Pre-download cloudflared --
-# Not strictly required -- the server downloads it lazily on first tunnel
-# creation via ensureCloudflaredInstalled() if it's still missing at that
-# point. Reuses the exact same function the app calls at runtime, same
-# reasoning as installer/windows/bootstrap.ps1. Currently on Linux this
-# always warns, since installer.linux.ts is a "not ready yet" stub -- see
-# server/src/cloudflared/installer.linux.ts.
+# Not strictly required -- the app downloads it itself in the background on
+# first start if it's missing. Reuses the exact function the app uses
+# (startCloudflaredSetup), which first looks for an existing copy (this
+# user's, a shared one, or one from a previous version) and only downloads
+# if there is none.
+#
+# When this runs as root (the .deb's postinst) a per-user location would be
+# root's home, which is useless, so put the shared copy in the install
+# folder instead; every user's Beacon finds it there.
 SERVER_DIST_DIR="$SERVER_DIR/dist"
 INSTALLER_MODULE="$SERVER_DIST_DIR/cloudflared/installer.js"
 if [ -f "$INSTALLER_MODULE" ]; then
-    write_step "Pre-downloading cloudflared..."
+    if [ "$(id -u)" = "0" ]; then
+        export BEACON_BIN_DIR="$SERVER_DIST_DIR/bin"
+    fi
     pushd "$SERVER_DIR" > /dev/null
-    if RESULT=$("$NODE_BIN" -e "
-        require('./dist/cloudflared/installer.js')
-          .ensureCloudflaredInstalled()
-          .then(() => process.exit(0))
-          .catch((err) => { console.error(err.message); process.exit(1); });
-    " 2>&1); then
-        write_success "cloudflared ready"
+    if "$NODE_BIN" -e "process.exit(require('./dist/cloudflared/installer.js').isCloudflaredInstalled() ? 0 : 1)" >/dev/null 2>&1; then
+        write_success "cloudflared already present -- keeping it"
     else
-        write_warn "Could not pre-download cloudflared -- it will be downloaded on first tunnel creation instead. ($RESULT)"
+        write_step "Downloading cloudflared..."
+        if "$NODE_BIN" -e "
+            require('./dist/cloudflared/installer.js')
+              .startCloudflaredSetup()
+              .then(() => process.exit(0))
+              .catch((err) => { console.error(err.message); process.exit(1); });
+        "; then
+            write_success "cloudflared ready"
+        else
+            write_warn "Could not download cloudflared now -- Beacon will download it the first time it starts."
+        fi
     fi
     popd > /dev/null
 else

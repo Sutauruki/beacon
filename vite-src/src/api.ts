@@ -27,6 +27,18 @@ export interface TrafficLog {
   bytesTransferred: number;
 }
 
+export interface CloudflaredStatus {
+  state: "ready" | "downloading" | "error";
+  percent: number | null;
+  error: string | null;
+}
+
+export async function fetchStatus(): Promise<CloudflaredStatus> {
+  const res = await fetch(`${API_BASE}/status`);
+  if (!res.ok) throw new Error("Failed to fetch status");
+  return (await res.json()).cloudflared;
+}
+
 export async function fetchTunnelSnapshot(id: string): Promise<TrafficLog[]> {
   const res = await fetch(`${API_BASE}/tunnels/${id}/snapshot`);
   if (!res.ok) throw new Error("Failed to fetch snapshot");

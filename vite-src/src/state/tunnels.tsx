@@ -8,7 +8,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { fetchTunnels, type Tunnel, type TrafficLog } from "../api";
+import {
+  fetchStatus,
+  fetchTunnels,
+  type CloudflaredStatus,
+  type Tunnel,
+  type TrafficLog,
+} from "../api";
 import { useTunnelSocket } from "../useTunnelSocket";
 import { useToast } from "../components/Toasts";
 
@@ -19,6 +25,8 @@ interface TunnelsContextValue {
   loaded: boolean;
   /** WebSocket to the local server is currently open */
   connected: boolean;
+  /** Tunnel component (cloudflared) state; null until first answer */
+  setup: CloudflaredStatus | null;
   refresh: () => Promise<void>;
   upsert: (tunnel: Tunnel) => void;
   subscribeLogs: (fn: LogListener) => () => void;
@@ -53,6 +61,7 @@ export function TunnelsProvider({ children }: { children: ReactNode }) {
   const [tunnels, setTunnels] = useState<Tunnel[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [setup, setSetup] = useState<CloudflaredStatus | null>(null);
   const listeners = useRef(new Set<LogListener>());
 
   const refresh = useCallback(async () => {
@@ -86,6 +95,31 @@ export function TunnelsProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(poll);
   }, [refresh]);
 
+  // The server starts listening before cloudflared is necessarily in place
+  // (it may need a first-time download), so follow its progress until ready.
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      let next = 2000;
+      try {
+        const st = await fetchStatus();
+        if (cancelled) return;
+        setSetup(st);
+        if (st.state === "ready") return; // done -- stop polling
+        next = st.state === "error" ? 5000 : 1000;
+      } catch {
+        // server briefly unreachable -- try again
+      }
+      timer = setTimeout(poll, next);
+    }
+    void poll();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
   useTunnelSocket({
     onOpen: () => {
       setConnected(true);
@@ -98,8 +132,8 @@ export function TunnelsProvider({ children }: { children: ReactNode }) {
   });
 
   const value = useMemo(
-    () => ({ tunnels, loaded, connected, refresh, upsert, subscribeLogs }),
-    [tunnels, loaded, connected, refresh, upsert, subscribeLogs],
+    () => ({ tunnels, loaded, connected, setup, refresh, upsert, subscribeLogs }),
+    [tunnels, loaded, connected, setup, refresh, upsert, subscribeLogs],
   );
 
   return (

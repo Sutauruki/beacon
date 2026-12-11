@@ -13,7 +13,8 @@ export default function NewTunnelView({
   onCreated: (id: string) => void;
 }) {
   const { toast } = useToast();
-  const { upsert } = useTunnels();
+  const { upsert, setup } = useTunnels();
+  const waiting = setup !== null && setup.state !== "ready";
   const [port, setPort] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -56,6 +57,21 @@ export default function NewTunnelView({
           it a public https link through Cloudflare. No account needed.
         </p>
 
+        {waiting && (
+          <p
+            className={`mt-4 rounded border px-3 py-2 text-sm ${
+              setup.state === "error"
+                ? "border-bad/30 bg-bad/10 text-bad"
+                : "border-lamp/30 bg-lamp/10 text-hi"
+            }`}
+            role="status"
+          >
+            {setup.state === "error"
+              ? "Beacon couldn't download its tunnel component. Check your internet connection. It keeps retrying."
+              : `Beacon is downloading its tunnel component${setup.percent != null ? ` (${setup.percent}%)` : ""}. You can start a tunnel as soon as it finishes. This only happens once.`}
+          </p>
+        )}
+
         <form
           className="mt-6"
           onSubmit={(e) => {
@@ -93,7 +109,7 @@ export default function NewTunnelView({
             <Button
               type="submit"
               variant="primary"
-              disabled={submitting}
+              disabled={submitting || waiting}
               className="h-10 px-4"
             >
               {submitting ? (
@@ -117,7 +133,7 @@ export default function NewTunnelView({
             {COMMON_PORTS.map((p) => (
               <button
                 key={p}
-                disabled={submitting}
+                disabled={submitting || waiting}
                 onClick={() => void start(String(p))}
                 className="tabular h-7 rounded border border-line bg-raised px-2.5 font-mono text-[12px] text-dim transition-colors hover:border-line-strong hover:bg-hover hover:text-hi disabled:opacity-50"
               >
