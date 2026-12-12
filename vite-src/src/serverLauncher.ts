@@ -14,6 +14,22 @@ declare const NL_OS: string;
 declare const NL_PID: string;
 
 let serverProcessId: number | null = null;
+// Set once we deliberately stop the backend, so its exit isn't reported as a crash
+let stopping = false;
+
+// Last few lines the backend printed, so that if it dies while starting we
+// can show the actual reason instead of leaving the user on a spinner.
+const stderrLines: string[] = [];
+const stdoutLines: string[] = [];
+function remember(into: string[], data: string, keep: number): void {
+  for (const line of data.split(/\r?\n/)) {
+    if (line.trim()) into.push(line.length > 300 ? `${line.slice(0, 300)}...` : line);
+  }
+  while (into.length > keep) into.shift();
+}
+function recentOutput(): string {
+  return (stderrLines.length ? stderrLines : stdoutLines.slice(-4)).join("\n");
+}
 
 // Dispatched whenever startup fails in a way the user needs to actually
 // know about, rather than a console log they'll never open. App.tsx
@@ -83,28 +99,38 @@ export async function startServer(): Promise<void> {
     (evt: { detail: { id: number; action: string; data: string } }) => {
       switch (evt.detail.action) {
         case "stdOut":
+          remember(stdoutLines, evt.detail.data, 12);
           console.log("[beacon-server]", evt.detail.data);
           break;
         case "stdErr":
+          remember(stderrLines, evt.detail.data, 10);
           console.error("[beacon-server]", evt.detail.data);
           break;
         case "exit":
           console.log("[beacon-server] exited with code", evt.detail.data);
+          if (!stopping) {
+            // App.tsx shows this if the backend dies before it ever came up
+            window.dispatchEvent(
+              new CustomEvent("beacon:backend-exited", {
+                detail: { code: evt.detail.data, output: recentOutput() },
+              }),
+            );
+          }
           break;
       }
     },
   );
 
   try {
+    // --parent-pid: the backend watches this process. If this app exits for
+    // ANY reason (even being killed from Task Manager), the backend stops
+    // itself and takes its cloudflared tunnels with it instead of lingering
+    // invisibly. (A plain argument rather than an environment variable: how
+    // spawnProcess merges custom variables with the inherited ones isn't
+    // something worth depending on for the server to start at all.)
     const result = await Neutralino.os.spawnProcess(
-      `"${nodeExe}" "${serverEntry}"`,
-      {
-        cwd: serverCwd,
-        // The backend watches this PID. If this app exits for ANY reason (even
-        // being killed from Task Manager), the backend stops itself and takes
-        // its cloudflared tunnels with it instead of lingering invisibly.
-        envs: { BEACON_PARENT_PID: String(NL_PID) },
-      },
+      `"${nodeExe}" "${serverEntry}" --parent-pid=${NL_PID}`,
+      { cwd: serverCwd },
     );
     serverProcessId = result.id;
     console.log(
@@ -152,6 +178,7 @@ async function serverIsUp(): Promise<boolean> {
  */
 export async function stopServer(): Promise<void> {
   if (serverProcessId === null) return;
+  stopping = true;
 
   try {
     await postWithTimeout("/shutdown", 2000);

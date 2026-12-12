@@ -3,6 +3,7 @@ import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { randomBytes } from "crypto";
 import { eq, desc, inArray } from "drizzle-orm";
+import { createLogStream, logFilePath } from "./logging";
 import { processExists, reapOrphanedCloudflared } from "./tunnels/orphans";
 import {
   getCloudflaredStatus,
@@ -14,7 +15,7 @@ import { db, tunnels, trafficLogs, trafficLogSnapshots } from "./db/client";
 import { registerClient, broadcast } from "./ws/broadcaster";
 import { startRollupScheduler } from "./jobs/rollup";
 
-const fastify = Fastify({ logger: true });
+const fastify = Fastify({ logger: { level: "info", stream: createLogStream() } });
 
 const API_PORT = 4000;
 
@@ -290,6 +291,7 @@ async function start() {
   // used to sit on its "Starting" screen for the whole download (and never
   // came up at all if it failed). Listen right away and report progress via
   // GET /status instead; POST /tunnels answers 503 until it's ready.
+  fastify.log.info(`Log file: ${logFilePath()}`);
   fastify.log.info("Checking for cloudflared...");
   startCloudflaredSetup().catch((err) =>
     fastify.log.error(err, "cloudflared setup failed"),
@@ -324,7 +326,8 @@ async function start() {
 // invisibly (which is what kept files locked and blocked updates). Does
 // nothing in dev, where no parent PID is passed.
 function watchParent() {
-  const parentPid = Number(process.env.BEACON_PARENT_PID);
+  const argPid = process.argv.find((a) => a.startsWith("--parent-pid="));
+  const parentPid = Number(argPid ? argPid.split("=")[1] : process.env.BEACON_PARENT_PID);
   if (!Number.isInteger(parentPid) || parentPid <= 0) return;
   fastify.log.info(`Watching parent process ${parentPid}`);
   setInterval(() => {
@@ -383,6 +386,14 @@ process.stdin.on("data", (data) => {
       process.exit(1);
     });
   }
+});
+
+process.on("uncaughtException", (err) => {
+  fastify.log.fatal(err, "Uncaught exception");
+  setTimeout(() => process.exit(1), 200);
+});
+process.on("unhandledRejection", (err) => {
+  fastify.log.error(err, "Unhandled promise rejection");
 });
 
 start().catch((err) => {
