@@ -156,8 +156,8 @@ begin
         IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
         'Details were saved to:' + #13#10 + LogPath + #13#10 + #13#10 +
         'If it mentions better-sqlite3, install "Desktop development with ' +
-        'C++" from Visual Studio Build Tools, then run bootstrap.ps1 from:' +
-        #13#10 + ExpandConstant('{app}') + #13#10 + #13#10 +
+        'C++" from Visual Studio Build Tools, then run bootstrap.ps1 from:' + #13#10 +
+        ExpandConstant('{app}') + #13#10 + #13#10 +
         'Beacon will still launch, and shows its own message until setup ' +
         'finishes.',
         mbError, MB_OK

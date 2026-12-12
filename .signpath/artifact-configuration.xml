@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for Beacon.
+
+  GitHub's upload-artifact wraps the uploaded file in a ZIP, which is why the
+  root element is <zip-file>. The only thing signed is the Windows installer
+  built by .github/workflows/release.yml.
+
+  In the SignPath web UI: Project -> Artifact configurations -> New, paste
+  this file's contents, and give it the slug "initial" (or set
+  SIGNPATH_ARTIFACT_CONFIGURATION_SLUG in the repo variables to match).
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="Beacon-Setup-*.exe">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

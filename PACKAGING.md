@@ -321,3 +321,43 @@ The pipeline above was implemented independently, then reviewed. Four real issue
 Confirmed correct as originally implemented, no changes needed: the `PrivilegesRequired=lowest` + `{autopf}` elevation handling (correctly avoids a UAC write-permission failure for `bootstrap.ps1`'s post-install writes), and `copy-server-bundle-slim.cjs`'s exclusion of `node_modules/` with proper validation of what it does need.
 
 Still open, not yet verified: whether a prebuilt `better-sqlite3` binary reliably exists for the pinned Node version (`bootstrap.ps1`'s error-handling assumes VS Build Tools as the fallback, but this should be confirmed once rather than discovered by a user), and how Windows Defender / SmartScreen react to a small installer that downloads and executes a fresh `node.exe` post-install — worth a clean-VM test before wide release.
+## Code signing (SignPath Foundation)
+
+The Windows installer can be signed for free through the
+[SignPath Foundation](https://signpath.org/) open-source programme. The release
+workflow already contains the signing steps; they stay off until you set
+`SIGNPATH_ENABLED`.
+
+**One-time setup**
+
+1. Apply at <https://signpath.org/> (Foundation / open-source programme). You
+   need a public repo with an OSI licence (Beacon is MIT), at least one earlier
+   release, and two-factor authentication on GitHub and SignPath. The
+   application points reviewers at [CODE_SIGNING.md](./CODE_SIGNING.md).
+2. When approved, in the SignPath web portal:
+   - note the **Organization ID**;
+   - install the **SignPath GitHub App** on this repository (it verifies that
+     each signing request really came from this repo's workflow);
+   - create a **Project** (slug e.g. `beacon`);
+   - create an **Artifact configuration** from
+     [.signpath/artifact-configuration.xml](./.signpath/artifact-configuration.xml)
+     (slug `initial`);
+   - use the Foundation's **signing policies** (usually `test-signing` and
+     `release-signing`; release signing needs your manual approval);
+   - create a CI user with **Submitter** rights and generate its **API token**.
+3. In GitHub, *Settings -> Secrets and variables -> Actions*:
+   - Secret: `SIGNPATH_API_TOKEN`
+   - Variables: `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`,
+     `SIGNPATH_ARTIFACT_CONFIGURATION_SLUG` (if not `initial`), optionally
+     `SIGNPATH_RELEASE_POLICY` / `SIGNPATH_TEST_POLICY` (if the slugs differ from
+     `release-signing` / `test-signing`)
+   - Finally `SIGNPATH_ENABLED` = `true`
+
+**Each release**: push a `v*.*.*` tag. The workflow builds the installer, submits
+it to SignPath and waits (up to an hour) for you to approve the request in the
+SignPath portal, then attaches the signed installer to the GitHub Release.
+Manual "Run workflow" runs use the test-signing policy instead, so they never
+need approval.
+
+The signed installer shows **SignPath Foundation** as its publisher. Windows
+SmartScreen may still warn until the file builds reputation.
