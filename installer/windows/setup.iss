@@ -60,6 +60,9 @@ Source: "..\..\dist\beacon-slim\windows\runtime\server\package-lock.json"; DestD
 
 ; Bootstrap script (runs post-install to download Node.js + npm dependencies)
 Source: "bootstrap.ps1"; DestDir: "{app}"; Flags: ignoreversion
+; Also extracted to a temp folder so PrepareToInstall can run its -StopOnly mode
+; before {app} has been updated
+Source: "bootstrap.ps1"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
@@ -97,19 +100,20 @@ begin
 end;
 
 // Runs before files are copied. On an update the old Beacon may still be
-// running -- its window, the Node backend in runtime\node, and cloudflared
-// -- and any of them would keep files locked. Stop them all first.
+// running -- its window, and the Node backend or cloudflared it started, even
+// after its window was closed -- and any of them keeps files locked (a loaded
+// better_sqlite3.node can't be deleted). Stop them all first, using the
+// bootstrap script's -StopOnly mode (it can see processes started elevated).
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
 begin
   Result := '';
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im {#MyAppExeName}', '',
-    SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  ExtractTemporaryFile('bootstrap.ps1');
   Exec('powershell.exe',
-    '-NoProfile -ExecutionPolicy Bypass -Command "Get-Process node,cloudflared ' +
-    '-ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' +
-    ExpandConstant('{app}') + '\*'' } | Stop-Process -Force"',
+    '-NoProfile -ExecutionPolicy Bypass -File "' +
+    ExpandConstant('{tmp}\bootstrap.ps1') + '" -StopOnly -BeaconDir "' +
+    ExpandConstant('{app}') + '"',
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 

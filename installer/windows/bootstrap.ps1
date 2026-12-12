@@ -22,6 +22,9 @@
                  uses this to skip the PowerShell window entirely on a
                  typical update.
     -Force       Redo every step regardless.
+    -StopOnly    Just stop any running Beacon / Node backend / cloudflared that
+                 belong to this install folder, then exit. The installer runs
+                 this before copying files so nothing is locked.
 
     Everything is logged to bootstrap.log next to this script.
 #>
@@ -29,6 +32,7 @@ param(
     [string]$BeaconDir,
     [switch]$Force,
     [switch]$CheckOnly,
+    [switch]$StopOnly,
     [string]$NodeVersion = "24.18.0"
 )
 
@@ -120,6 +124,78 @@ function Get-File {
     }
 }
 
+# -- Stopping what holds files open -------------------------------------------
+# A leftover Node backend (Beacon closed, server still alive) keeps
+# better_sqlite3.node loaded, and Windows refuses to delete a loaded DLL
+# ("Access to the path 'better_sqlite3.node' is denied"). Even running this
+# script as administrator can't get around that -- the process has to go.
+# Win32_Process is used instead of Get-Process because it can read the path
+# and command line of processes that were started elevated.
+function Get-BeaconProcesses {
+    $names = @("node.exe", "cloudflared.exe", "beacon-win_x64.exe")
+    $root = $BeaconDir.TrimEnd("\") + "\"
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        ($names -contains $_.Name) -and ($_.ProcessId -ne $PID) -and (
+            ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) -or
+            ($_.CommandLine -and $_.CommandLine.IndexOf($root, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+        )
+    }
+}
+
+function Stop-BeaconProcesses {
+    # The app window first, so it can't restart the backend we are about to stop.
+    $procs = @(Get-BeaconProcesses | Sort-Object { if ($_.Name -eq "beacon-win_x64.exe") { 0 } else { 1 } })
+    foreach ($p in $procs) {
+        try {
+            Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop
+            Write-Host "Stopped $($p.Name) (PID $($p.ProcessId))"
+        } catch {
+            Write-Warn "Could not stop $($p.Name) (PID $($p.ProcessId)): $($_.Exception.Message)"
+        }
+    }
+    foreach ($p in $procs) {
+        try { Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue } catch { }
+    }
+    return $procs.Count
+}
+
+function Get-FileLockers {
+    param([string]$FileName)
+    $found = @()
+    foreach ($proc in Get-Process -ErrorAction SilentlyContinue) {
+        try {
+            if ($proc.Modules | Where-Object { $_.FileName -eq $FileName }) {
+                $found += "$($proc.ProcessName) (PID $($proc.Id))"
+            }
+        } catch { }   # protected / exited processes: skip
+    }
+    return $found
+}
+
+# Deletes a folder, retrying while Windows lets go of file handles, and
+# stopping Beacon's processes again part-way through. True if it is gone.
+function Remove-DirWithRetry {
+    param([string]$Path)
+    for ($i = 1; $i -le 6; $i++) {
+        try {
+            Remove-Item -Recurse -Force -LiteralPath $Path -ErrorAction Stop
+            return $true
+        } catch {
+            if (-not (Test-Path -LiteralPath $Path)) { return $true }
+            if ($i -eq 3) { Stop-BeaconProcesses | Out-Null }
+            Start-Sleep -Seconds 1
+        }
+    }
+    return (-not (Test-Path -LiteralPath $Path))
+}
+
+# -- Stop-only mode (used by the installer before it copies files) ------------
+
+if ($StopOnly) {
+    Stop-BeaconProcesses | Out-Null
+    exit 0
+}
+
 # -- Quick check mode (used by the installer on updates) ----------------------
 
 if ($CheckOnly) {
@@ -137,6 +213,9 @@ try { Start-Transcript -Path $logPath -Force | Out-Null } catch { }
 try {
     Write-Host "Beacon runtime setup" -ForegroundColor Cyan
     Write-Host "Folder: $BeaconDir"
+
+    # Anything left running from the previous version holds runtime files open.
+    if ((Stop-BeaconProcesses) -gt 0) { Write-Host "Stopped the running Beacon so it can be updated." }
 
     # Step 1: portable Node.js
     if ((-not $Force) -and (Test-NodeReady)) {
@@ -160,8 +239,9 @@ try {
         $extracted = Get-ChildItem $tempDir -Directory | Select-Object -First 1
 
         if (Test-Path $nodeDir) {
-            try { Remove-Item -Recurse -Force $nodeDir }
-            catch { throw "Couldn't replace the old Node.js runtime -- is Beacon still running? Close it and run setup again. ($_)" }
+            if (-not (Remove-DirWithRetry $nodeDir)) {
+                throw "Couldn't replace the old Node.js runtime: something still has it open. Close Beacon (and end any node.exe from the Beacon folder in Task Manager), then run setup again."
+            }
         }
         New-Item -ItemType Directory -Force -Path (Split-Path $nodeDir) | Out-Null
         Move-Item $extracted.FullName $nodeDir
@@ -181,9 +261,17 @@ try {
         }
         Push-Location $serverDir
         try {
-            if (Test-Path $serverModules) { Remove-Item -Recurse -Force $serverModules }
-            & $nodeExe "$nodeDir\node_modules\npm\bin\npm-cli.js" ci --omit=dev --loglevel=warn
-            if ($LASTEXITCODE -ne 0) { throw "npm ci failed (exit $LASTEXITCODE)" }
+            $npmCommand = "ci"
+            if ((Test-Path $serverModules) -and (-not (Remove-DirWithRetry $serverModules))) {
+                $locked = Get-FileLockers (Join-Path $serverModules "better-sqlite3\build\Release\better_sqlite3.node")
+                if ($locked.Count -gt 0) { Write-Warn "Held open by: $($locked -join ', ')" }
+                # Last resort: let npm repair the existing folder in place (it only
+                # replaces what differs) rather than failing the whole update.
+                Write-Warn "Couldn't clear the old dependencies, so updating them in place instead."
+                $npmCommand = "install"
+            }
+            & $nodeExe "$nodeDir\node_modules\npm\bin\npm-cli.js" $npmCommand --omit=dev --loglevel=warn
+            if ($LASTEXITCODE -ne 0) { throw "npm $npmCommand failed (exit $LASTEXITCODE)" }
 
             Write-Host "Verifying native modules..."
             if ((Invoke-Quiet $nodeExe "-e `"require('better-sqlite3')`"" $serverDir) -ne 0) {
