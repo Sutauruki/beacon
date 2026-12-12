@@ -11,7 +11,7 @@ export const tunnels = sqliteTable("tunnels", {
   customHostname: text("custom_hostname"), // optional, user-provided label — NOT the real routable URL
   publicUrl: text("public_url"), // the actual *.trycloudflare.com URL — null until cloudflared assigns it
   status: text("status").notNull().default("starting"), // 'starting' | 'live' | 'stopped' | 'down'
-  cloudflaredPid: integer("cloudflared_pid"), // Neutralino spawnedProcess id, for lifecycle control
+  cloudflaredPid: integer("cloudflared_pid"), // OS process id of this tunnel's cloudflared, so a later start can clean it up after a hard kill
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   stoppedAt: integer("stopped_at", { mode: "timestamp" }),
 });

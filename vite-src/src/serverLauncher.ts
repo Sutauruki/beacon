@@ -1,4 +1,5 @@
 import * as Neutralino from "@neutralinojs/lib";
+import { API_BASE } from "./api";
 
 // NL_PATH always points to the folder containing the running binary --
 // in `neu run` (dev) AND in the packaged .exe (via cli.copyItems shipping
@@ -8,6 +9,9 @@ import * as Neutralino from "@neutralinojs/lib";
 declare const NL_PATH: string;
 // One of "Windows", "Linux", "Darwin" -- set by Neutralino itself.
 declare const NL_OS: string;
+// This app's own process id; handed to the backend so it can notice when we
+// are gone and shut itself down.
+declare const NL_PID: string;
 
 let serverProcessId: number | null = null;
 
@@ -94,7 +98,13 @@ export async function startServer(): Promise<void> {
   try {
     const result = await Neutralino.os.spawnProcess(
       `"${nodeExe}" "${serverEntry}"`,
-      { cwd: serverCwd },
+      {
+        cwd: serverCwd,
+        // The backend watches this PID. If this app exits for ANY reason (even
+        // being killed from Task Manager), the backend stops itself and takes
+        // its cloudflared tunnels with it instead of lingering invisibly.
+        envs: { BEACON_PARENT_PID: String(NL_PID) },
+      },
     );
     serverProcessId = result.id;
     console.log(
@@ -110,13 +120,52 @@ export async function startServer(): Promise<void> {
   }
 }
 
+async function postWithTimeout(path: string, ms: number): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: { "X-Beacon-Client": "ui" },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function serverIsUp(): Promise<boolean> {
+  try {
+    await fetch(`${API_BASE}/status`, { signal: AbortSignal.timeout(800) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stops the backend completely: first by asking it to shut down (it stops
+ * every tunnel, closes the database and exits), then waiting until it is
+ * really gone, and only then falling back to killing the process.
+ * Just killing it isn't enough on Windows -- the process gets no chance to
+ * clean up, and cloudflared processes it started would be left running.
+ */
 export async function stopServer(): Promise<void> {
   if (serverProcessId === null) return;
+
+  try {
+    await postWithTimeout("/shutdown", 2000);
+    for (let i = 0; i < 30 && (await serverIsUp()); i++) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  } catch {
+    // unreachable or already down -- the fallback below covers it
+  }
+
   try {
     await Neutralino.os.updateSpawnedProcess(serverProcessId, "exit");
-  } catch (err) {
-    // Process may have already exited on its own — not worth surfacing
-    console.error("Error stopping Beacon server:", err);
+  } catch {
+    // already exited on its own -- exactly what we wanted
   }
   serverProcessId = null;
 }

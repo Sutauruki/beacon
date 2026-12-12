@@ -14,6 +14,14 @@ set -e
 
 BEACON_DIR=/opt/beacon
 
+# Stop a still-running Beacon (its Node backend and cloudflared) before
+# upgrading or removing, so the old version doesn't keep running in the
+# background after its files are replaced or deleted.
+if [ "$1" = "remove" ] || [ "$1" = "purge" ] || [ "$1" = "upgrade" ]; then
+    pkill -f "$BEACON_DIR/runtime/" 2>/dev/null || true
+    pkill -x cloudflared 2>/dev/null || true
+fi
+
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
     rm -rf "$BEACON_DIR/runtime/node"
     rm -rf "$BEACON_DIR/runtime/server/node_modules"

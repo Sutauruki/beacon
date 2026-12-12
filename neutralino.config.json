@@ -20,7 +20,8 @@
     "window.unmaximize",
     "window.isMaximized",
     "window.setDraggableRegion",
-    "window.unsetDraggableRegion"
+    "window.unsetDraggableRegion",
+    "window.hide"
   ],
   "singlePageServe": true,
   "modes": {
