@@ -41,7 +41,13 @@ export const isMaximized = () =>
   safe(() => Neutralino.window.isMaximized(), false);
 
 /** Same shutdown path as the native close button (see main.tsx). */
+let closing = false;
 export async function closeApp(): Promise<void> {
+  if (closing) return;
+  closing = true;
+  // Hide first so the window disappears at once while the backend and its
+  // tunnels shut down in the background (a second or two).
+  await safe(() => Neutralino.window.hide(), undefined);
   await safe(() => stopServer(), undefined);
   await safe(() => Neutralino.app.exit(), undefined);
 }

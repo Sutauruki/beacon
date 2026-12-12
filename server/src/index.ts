@@ -3,11 +3,12 @@ import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { randomBytes } from "crypto";
 import { eq, desc, inArray } from "drizzle-orm";
+import { processExists, reapOrphanedCloudflared } from "./tunnels/orphans";
 import {
   getCloudflaredStatus,
   startCloudflaredSetup,
 } from "./cloudflared/installer";
-import { startTunnel, stopTunnel, listTunnels } from "./tunnels/manager";
+import { getTunnel, startTunnel, stopTunnel, listTunnels } from "./tunnels/manager";
 import { startProxy, stopProxy } from "./proxy/proxy";
 import { db, tunnels, trafficLogs, trafficLogSnapshots } from "./db/client";
 import { registerClient, broadcast } from "./ws/broadcaster";
@@ -104,6 +105,18 @@ async function snapshotTunnelLogs(tunnelId: string) {
 
 fastify.get("/status", async () => ({ cloudflared: getCloudflaredStatus() }));
 
+// Called by the app when its window closes, so the backend stops tunnels,
+// releases the database and exits by itself. (On Windows a process that is
+// simply killed gets no chance to clean up -- SIGTERM handlers never run.)
+// The custom header forces a CORS preflight, so a web page can't trigger this.
+fastify.post("/shutdown", async (req, reply) => {
+  if (req.headers["x-beacon-client"] !== "ui") {
+    return reply.status(400).send({ error: "missing client header" });
+  }
+  setImmediate(() => void shutdown("shutdown request from the app"));
+  return reply.send({ ok: true });
+});
+
 fastify.post<{ Body: { port: number } }>("/tunnels", async (req, reply) => {
   const cf = getCloudflaredStatus();
   if (cf.state !== "ready") {
@@ -183,6 +196,11 @@ fastify.post<{ Body: { port: number } }>("/tunnels", async (req, reply) => {
       broadcast({ type: "tunnel-error", tunnelId: id, message });
     },
   );
+
+  const spawned = getTunnel(id)?.process.pid;
+  if (spawned) {
+    await db.update(tunnels).set({ cloudflaredPid: spawned }).where(eq(tunnels.id, id));
+  }
 
   return reply.status(201).send(await getRecord(id));
 });
@@ -277,6 +295,17 @@ async function start() {
     fastify.log.error(err, "cloudflared setup failed"),
   );
 
+  // A previous run that was killed hard may have left cloudflared processes
+  // behind (their PIDs are in the DB). Stop them before anything else.
+  const stale = await db
+    .select({ pid: tunnels.cloudflaredPid })
+    .from(tunnels)
+    .where(inArray(tunnels.status, ["starting", "live"]));
+  const reaped = reapOrphanedCloudflared(
+    stale.map((r) => r.pid).filter((p): p is number => p !== null),
+  );
+  if (reaped > 0) fastify.log.info(`Stopped ${reaped} leftover cloudflared process(es)`);
+
   // After a crash or hard kill nothing is actually running, but the DB still
   // says "starting"/"live" -- the UI would show those tunnels as up forever.
   await db
@@ -286,6 +315,21 @@ async function start() {
 
   await fastify.listen({ port: API_PORT });
   startRollupScheduler();
+  watchParent();
+}
+
+// The app that launched this server passes its own PID. If that process goes
+// away -- window closed, crashed, killed from Task Manager, user logged off --
+// there is nobody left to use this server, so shut down instead of lingering
+// invisibly (which is what kept files locked and blocked updates). Does
+// nothing in dev, where no parent PID is passed.
+function watchParent() {
+  const parentPid = Number(process.env.BEACON_PARENT_PID);
+  if (!Number.isInteger(parentPid) || parentPid <= 0) return;
+  fastify.log.info(`Watching parent process ${parentPid}`);
+  setInterval(() => {
+    if (!processExists(parentPid)) void shutdown("parent app exited");
+  }, 2000);
 }
 
 let shuttingDown = false;
@@ -293,6 +337,10 @@ let shuttingDown = false;
 async function shutdown(signal: string) {
   if (shuttingDown) return; // ignore repeat Ctrl+C while already shutting down
   shuttingDown = true;
+
+  // Whatever goes wrong below, don't linger: the tunnels are already told to
+  // stop first, so a forced exit here still leaves nothing running.
+  setTimeout(() => process.exit(0), 8000).unref();
 
   fastify.log.info(`Received ${signal} — shutting down gracefully...`);
 

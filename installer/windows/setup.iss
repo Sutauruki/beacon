@@ -78,6 +78,8 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch Beacon"; Flags: postinst
 [UninstallRun]
 ; Kill Beacon if running before uninstall
 Filename: "taskkill.exe"; Parameters: "/f /im {#MyAppExeName}"; Flags: runhidden skipifdoesntexist; RunOnceId: "KillBeacon"
+; ...and its Node backend / cloudflared, which would otherwise keep files locked and block removal
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\bootstrap.ps1"" -StopOnly -BeaconDir ""{app}"""; Flags: runhidden skipifdoesntexist; RunOnceId: "StopBackend"
 
 [UninstallDelete]
 Type: files; Name: "{app}\bootstrap.log"
