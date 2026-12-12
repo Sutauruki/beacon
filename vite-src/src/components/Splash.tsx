@@ -19,7 +19,7 @@ export function StartingSplash({ elapsedMs }: { elapsedMs: number }) {
             ? "Getting the local server ready."
             : elapsedMs < 20000
               ? "Still starting. The first launch can take a few extra seconds."
-              : "This is taking longer than usual. If it doesn't finish soon, restart Beacon."}
+              : "This is taking longer than usual. Close Beacon and open it again. If it keeps happening, the log is at %LOCALAPPDATA%\\Beacon\\logs\\server.log."}
         </p>
       </div>
     </div>
@@ -29,10 +29,10 @@ export function StartingSplash({ elapsedMs }: { elapsedMs: number }) {
 export function SetupError({ message }: { message: string }) {
   return (
     <div className="flex flex-1 items-center justify-center px-8">
-      <div className="max-w-[420px] text-center">
+      <div className="max-w-[560px] text-center">
         <AlertTriangle size={26} className="mx-auto mb-3 text-bad" />
         <p className="text-lg font-semibold text-hi">Beacon couldn't start</p>
-        <p className="selectable mt-1 text-sm text-dim">{message}</p>
+        <p className="selectable mt-1 whitespace-pre-wrap break-words text-left text-sm text-dim">{message}</p>
       </div>
     </div>
   );

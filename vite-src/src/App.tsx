@@ -35,6 +35,34 @@ export default function App() {
     return () => window.removeEventListener("beacon:launch-error", handleLaunchError);
   }, []);
 
+  // If the backend process dies before it ever answered, say why instead of
+  // leaving the user on "Starting" forever.
+  const serverReadyRef = useRef(false);
+  serverReadyRef.current = serverReady;
+  useEffect(() => {
+    function handleBackendExit(e: Event) {
+      if (serverReadyRef.current) return; // died later: the status bar covers that
+      const { code, output } = (e as CustomEvent<{ code: string; output: string }>).detail;
+      const hint = /EADDRINUSE/.test(output)
+        ? "Port 4000 is already in use by another program, possibly an older Beacon that is still running. Close it (or restart your PC) and open Beacon again."
+        : /Cannot find module|MODULE_NOT_FOUND|better_sqlite3|NODE_MODULE_VERSION/.test(output)
+          ? "Part of Beacon's files are missing or damaged. Reinstall Beacon, or run bootstrap.ps1 from the install folder."
+          : "";
+      setSetupError(
+        [
+          `Beacon's background service stopped while starting (exit code ${code}).`,
+          hint,
+          output && `Details:\n${output}`,
+          "Log file: %LOCALAPPDATA%\\Beacon\\logs\\server.log",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      );
+    }
+    window.addEventListener("beacon:backend-exited", handleBackendExit);
+    return () => window.removeEventListener("beacon:backend-exited", handleBackendExit);
+  }, []);
+
   useEffect(() => {
     if (setupError) return;
     let cancelled = false;
