@@ -116,6 +116,10 @@ Issues and PRs welcome. This is a young project — if something's broken or mis
 
 Beacon is free and will stay free. If it's useful to you, [sponsoring on GitHub](https://github.com/sponsors/Sutauruki) helps justify the time that goes into it — no pressure either way.
 
+## Code signing policy
+
+Free code signing for the Windows installer is provided by [SignPath.io](https://about.signpath.io/), certificate by the [SignPath Foundation](https://signpath.org/). See the [code signing policy](./CODE_SIGNING.md) for what is signed, who approves releases, and Beacon's privacy policy.
+
 ## License
 
 [MIT](./LICENSE)
