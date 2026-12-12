@@ -329,6 +329,13 @@ function watchParent() {
   const argPid = process.argv.find((a) => a.startsWith("--parent-pid="));
   const parentPid = Number(argPid ? argPid.split("=")[1] : process.env.BEACON_PARENT_PID);
   if (!Number.isInteger(parentPid) || parentPid <= 0) return;
+  // If the PID we were given doesn't exist right now (wrong value, or a
+  // launcher that already exited), watching it would shut the server down
+  // within seconds of starting. Better to not watch than to kill ourselves.
+  if (!processExists(parentPid)) {
+    fastify.log.warn(`Parent process ${parentPid} not found at startup; not watching it`);
+    return;
+  }
   fastify.log.info(`Watching parent process ${parentPid}`);
   setInterval(() => {
     if (!processExists(parentPid)) void shutdown("parent app exited");
