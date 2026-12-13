@@ -119,6 +119,16 @@ begin
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
+// State shared with the callback below (Pascal Script callbacks can't take
+// extra arguments, so it communicates through these globals).
+var
+  SetupStepText: String;
+  SetupStepPct: Integer;
+  SetupDoneText: String;
+  SetupEnded: Boolean;
+  SetupExitCode: Integer;
+  SetupErrorText: String;
+
 // Splits "a|b|c" and returns the N-th (0-based) piece.
 function Field(const S: String; N: Integer): String;
 var
@@ -144,123 +154,87 @@ begin
     Result := Copy(S, Start, Length(S) - Start + 1);
 end;
 
-// Moving dots so the installer visibly stays alive during steps that have
-// no percentage (unpacking Node, installing the server's packages).
-function AnimatedDots: String;
+procedure ShowSetupStatus;
 var
-  Tick: Cardinal;
-  N: Integer;
+  Caption: String;
 begin
-  Tick := GetTickCount;
-  N := (Tick div 300) mod 6;
-  Result := Copy('..........', 1, 4 + N);
+  Caption := SetupStepText + ' ..........';
+  if SetupStepPct >= 0 then
+    Caption := Caption + ' ' + IntToStr(SetupStepPct) + '%';
+  WizardForm.StatusLabel.Caption := Caption;
+  if SetupDoneText <> '' then
+    WizardForm.FilenameLabel.Caption := SetupDoneText + ' .......... Done';
 end;
 
-// Runs bootstrap.ps1 completely hidden and shows its progress in the
-// installer window itself:
-//   Downloading Node.js ....... 45%
+// Called by ExecAndLogOutput once for every line bootstrap.ps1 prints.
+// Only the lines it marks for the installer matter (see -Progress there):
+//   P|overall|step|text   progress      D|text   a step finished
+//   E|code|message        the run finished
+procedure OnSetupLine(const S: String; const Error, FirstLine: Boolean);
+var
+  Line, Tag: String;
+begin
+  Line := Trim(S);
+  Tag := Field(Line, 0);
+  if Tag = 'P' then
+  begin
+    WizardForm.ProgressGauge.Position := StrToIntDef(Field(Line, 1), 0);
+    SetupStepPct := StrToIntDef(Field(Line, 2), -1);
+    SetupStepText := Field(Line, 3);
+    ShowSetupStatus;
+  end
+  else if Tag = 'D' then
+  begin
+    SetupDoneText := Field(Line, 1);
+    ShowSetupStatus;
+  end
+  else if Tag = 'E' then
+  begin
+    SetupEnded := True;
+    SetupExitCode := StrToIntDef(Field(Line, 1), 1);
+    SetupErrorText := Field(Line, 2);
+  end;
+end;
+
+// Runs bootstrap.ps1 with no window at all and shows its progress inside the
+// installer itself:
+//   Downloading Node.js .......... 45%
 //   Node.js .......... Done
-// bootstrap.ps1 reports through a small text file that is read here while it
-// works (see -ProgressFile in bootstrap.ps1).
 function RunSetupWithProgress(var ErrorText: String): Boolean;
 var
-  ProgressFile, Line, Tag, StepText, DoneText, Caption: String;
-  Lines: TArrayOfString;
-  I, Seen, StepPct, ExitCode: Integer;
-  StartTick: Cardinal;
-  Ended, GotAny: Boolean;
   ResultCode: Integer;
 begin
   Result := False;
   ErrorText := '';
-  ProgressFile := ExpandConstant('{tmp}\beacon-progress.txt');
-  DeleteFile(ProgressFile);
-
-  if not Exec('powershell.exe',
-       BootstrapParams(' -NonInteractive -ProgressFile "' + ProgressFile + '"'),
-       '', SW_HIDE, ewNoWait, ResultCode) then
-  begin
-    ErrorText := 'Could not start PowerShell.';
-    Exit;
-  end;
+  SetupStepText := 'Preparing';
+  SetupStepPct := -1;
+  SetupDoneText := '';
+  SetupEnded := False;
+  SetupExitCode := 1;
+  SetupErrorText := '';
 
   WizardForm.ProgressGauge.Min := 0;
   WizardForm.ProgressGauge.Max := 100;
   WizardForm.ProgressGauge.Position := 0;
+  ShowSetupStatus;
 
-  StartTick := GetTickCount;
-  Seen := 0;
-  StepText := 'Preparing';
-  StepPct := -1;
-  DoneText := '';
-  Ended := False;
-  GotAny := False;
-  ExitCode := 1;
-
-  while not Ended do
+  if not ExecAndLogOutput('powershell.exe',
+       BootstrapParams(' -NonInteractive -Progress'), '', SW_HIDE,
+       ewWaitUntilTerminated, ResultCode, @OnSetupLine) then
   begin
-    Sleep(150);
-
-    if FileExists(ProgressFile) then
-    begin
-      try
-        if LoadStringsFromFile(ProgressFile, Lines) then
-        begin
-          for I := Seen to GetArrayLength(Lines) - 1 do
-          begin
-            Line := Lines[I];
-            Tag := Field(Line, 0);
-            if Tag = 'P' then
-            begin
-              GotAny := True;
-              WizardForm.ProgressGauge.Position := StrToIntDef(Field(Line, 1), 0);
-              StepPct := StrToIntDef(Field(Line, 2), -1);
-              StepText := Field(Line, 3);
-            end
-            else if Tag = 'D' then
-            begin
-              GotAny := True;
-              DoneText := Field(Line, 1);
-            end
-            else if Tag = 'E' then
-            begin
-              GotAny := True;
-              Ended := True;
-              ExitCode := StrToIntDef(Field(Line, 1), 1);
-              ErrorText := Field(Line, 2);
-            end;
-          end;
-          Seen := GetArrayLength(Lines);
-        end;
-      except
-        // The file was being written at that instant -- read it next time.
-        Line := '';
-      end;
-    end;
-
-    Caption := StepText + ' ' + AnimatedDots;
-    if StepPct >= 0 then
-      Caption := Caption + ' ' + IntToStr(StepPct) + '%';
-    WizardForm.StatusLabel.Caption := Caption;
-    if DoneText <> '' then
-      WizardForm.FilenameLabel.Caption := DoneText + ' .......... Done';
-    Application.ProcessMessages;
-
-    // PowerShell never reported anything: it did not start, or crashed early.
-    if (not GotAny) and ((GetTickCount - StartTick) > 90000) then
-    begin
-      ErrorText := 'The setup script did not start.';
-      Exit;
-    end;
-    // Safety net so the installer can never hang forever.
-    if (GetTickCount - StartTick) > 1800000 then
-    begin
-      ErrorText := 'The setup took too long and was stopped.';
-      Exit;
-    end;
+    ErrorText := 'Could not start PowerShell: ' + SysErrorMessage(ResultCode);
+    Exit;
   end;
 
-  Result := (ExitCode = 0);
+  if not SetupEnded then
+  begin
+    ErrorText := 'The setup script stopped before finishing (exit code ' +
+      IntToStr(ResultCode) + ').';
+    Exit;
+  end;
+
+  ErrorText := SetupErrorText;
+  Result := (SetupExitCode = 0);
   if Result then
   begin
     WizardForm.ProgressGauge.Position := 100;

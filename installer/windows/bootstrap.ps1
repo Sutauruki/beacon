@@ -22,9 +22,9 @@
                  uses this to skip the PowerShell window entirely on a
                  typical update.
     -Force       Redo every step regardless.
-    -ProgressFile <path>
-                 Run without any console window and report progress to this
-                 file, one line at a time, for the installer to display:
+    -Progress    Machine-readable mode for the installer, which runs this script
+                 with no console window and reads its output line by line.
+                 Besides the normal messages it prints:
                    P|<overall 0-100>|<step 0-100 or -1>|<text>   progress
                    D|<text>                                        step finished
                    E|<0 or 1>|<message>                            run finished
@@ -39,7 +39,7 @@ param(
     [switch]$Force,
     [switch]$CheckOnly,
     [switch]$StopOnly,
-    [string]$ProgressFile,
+    [switch]$Progress,
     [string]$NodeVersion = "24.18.0"
 )
 
@@ -70,12 +70,13 @@ function Write-Step    { param([string]$m) Write-Host "`n==> $m" -ForegroundColo
 function Write-Success { param([string]$m) Write-Host "[OK] $m" -ForegroundColor Green }
 function Write-Warn    { param([string]$m) Write-Host "[WARN] $m" -ForegroundColor Yellow }
 
-# -- Progress reporting for the installer (see -ProgressFile above) ----------
+# -- Progress reporting for the installer (see -Progress above) --------------
 # Each write opens and closes the file, so the installer can read it at any time.
 function Send-Line {
     param([string]$Line)
-    if (-not $ProgressFile) { return }
-    try { [System.IO.File]::AppendAllText($ProgressFile, "$Line`r`n") } catch { }
+    if (-not $Progress) { return }
+    [Console]::Out.WriteLine($Line)
+    [Console]::Out.Flush()
 }
 function Clean-Text { param([string]$t) return ($t -replace "[|\r\n]+", " ").Trim() }
 function Send-Progress {
@@ -388,7 +389,7 @@ try {
     Write-Host ""
     Send-End 1 "$_"
     # With a visible console, keep it readable instead of flashing shut. When the
-    # installer runs us hidden (-ProgressFile) nobody could press Enter -- it reports the error itself.
-    if (-not $ProgressFile) { Read-Host "Press Enter to close" }
+    # installer runs us hidden (-Progress) nobody could press Enter -- it reports the error itself.
+    if (-not $Progress) { Read-Host "Press Enter to close" }
     exit 1
 }
