@@ -29,6 +29,7 @@ Tools like ngrok are great, but the useful parts — a dashboard, request histor
 - **History and analytics** — every tunnel's traffic is logged, rolled up over time, and kept queryable long after the tunnel itself is closed
 - **Snapshot on stop** — closing a tunnel freezes its last 500 requests for reference instead of losing them
 - **A real desktop app** — a frameless native-feeling window with its own title bar, sidebar and keyboard shortcuts (Ctrl+N new tunnel, Ctrl+1–9 switch tunnel), packaged with [Neutralino.js](https://neutralino.js.org/)
+- **Request inspector** — click a request to see its headers and body, copy it as cURL, or replay it to your app (great for webhooks)
 - **Clean shutdown** — closing Beacon stops its background service and every tunnel; nothing keeps running invisibly
 - **Update-friendly** — updating reuses the Node.js runtime, server packages and `cloudflared` you already have instead of downloading them again
 - **No system Node.js required** — ships its own portable runtime
@@ -110,7 +111,7 @@ beacon/
 
 ## Roadmap
 
-- [ ] Request details and replay: headers and bodies, copy as cURL, re-send a request (handy for webhooks)
+- [x] Request details and replay: headers and bodies, copy as cURL, re-send a request (handy for webhooks)
 - [ ] QR code for a tunnel's link, for opening it on a phone
 - [ ] Auto-update from GitHub Releases
 - [ ] System tray, run in the background, start with Windows

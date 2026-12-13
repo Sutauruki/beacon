@@ -15,6 +15,13 @@
       "when": 1784380153179,
       "tag": "0001_mighty_stardust",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797129197545,
+      "tag": "0002_lucky_mandrill",
+      "breakpoints": true
     }
   ]
 }

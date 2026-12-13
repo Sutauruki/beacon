@@ -28,7 +28,10 @@ signed installer is published.
 
 Beacon does not collect analytics or telemetry, and it does not send any
 information to its author. Tunnel history and request logs are kept in a local
-database on your own computer.
+database on your own computer. That includes the headers and, for text content,
+the bodies (up to 64 KB each) of requests that pass through a tunnel, which Beacon
+shows in its request inspector and uses for replay. Raw request records, with
+their details, are deleted automatically after 48 hours.
 
 Beacon only makes network connections that are part of what it does:
 

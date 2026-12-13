@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, ExternalLink, Square } from "lucide-react";
-import { fetchTunnelLogs, stopTunnel, type TrafficLog, type Tunnel } from "../api";
+import {
+  fetchTunnelLogs,
+  stopTunnel,
+  type TrafficLog,
+  type Tunnel,
+} from "../api";
 import { Button, Lamp, StatStrip, tunnelLampState } from "../components/ui";
 import RequestTable from "../components/RequestTable";
+import RequestDetailPanel from "../components/RequestDetailPanel";
 import SignalChart from "../components/SignalChart";
 import { useToast } from "../components/Toasts";
 import { useLiveLogs } from "../state/tunnels";
@@ -24,6 +30,7 @@ export default function LiveTunnelView({ tunnel }: { tunnel: Tunnel }) {
   const [now, setNow] = useState(Date.now());
   const [copied, setCopied] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [selected, setSelected] = useState<TrafficLog | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -35,6 +42,7 @@ export default function LiveTunnelView({ tunnel }: { tunnel: Tunnel }) {
 
   useEffect(() => {
     setLogs([]);
+    setSelected(null);
     void load();
     const poll = setInterval(load, 15000); // fallback; the socket is the live path
     return () => clearInterval(poll);
@@ -65,6 +73,8 @@ export default function LiveTunnelView({ tunnel }: { tunnel: Tunnel }) {
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
         copyUrl();
+      } else if (e.key === "Escape") {
+        setSelected(null);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -78,14 +88,19 @@ export default function LiveTunnelView({ tunnel }: { tunnel: Tunnel }) {
       // The socket pushes the "stopped" state; the app switches to the
       // session summary on its own.
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Couldn't stop the tunnel", "error");
+      toast(
+        err instanceof Error ? err.message : "Couldn't stop the tunnel",
+        "error",
+      );
       setStopping(false);
     }
   }
 
   // ── derived numbers ──
   const total = logs.length;
-  const lastMinute = logs.filter((l) => now - new Date(l.timestamp).getTime() < 60000).length;
+  const lastMinute = logs.filter(
+    (l) => now - new Date(l.timestamp).getTime() < 60000,
+  ).length;
   const latencies = logs.map((l) => l.responseTimeMs);
   const errors = logs.filter((l) => l.statusCode >= 400).length;
 
@@ -123,8 +138,17 @@ export default function LiveTunnelView({ tunnel }: { tunnel: Tunnel }) {
               <span className="h-3 w-64 animate-shimmer rounded bg-[linear-gradient(90deg,rgb(var(--line))_25%,rgb(var(--line-strong))_50%,rgb(var(--line))_75%)] bg-[length:200%_100%]" />
             )}
           </div>
-          <Button onClick={copyUrl} disabled={!url} title="Copy link (Ctrl Shift C)" className="h-9">
-            {copied ? <Check size={14} className="text-ok" /> : <Copy size={14} />}
+          <Button
+            onClick={copyUrl}
+            disabled={!url}
+            title="Copy link (Ctrl Shift C)"
+            className="h-9"
+          >
+            {copied ? (
+              <Check size={14} className="text-ok" />
+            ) : (
+              <Copy size={14} />
+            )}
             {copied ? "Copied" : "Copy"}
           </Button>
           <Button
@@ -138,73 +162,100 @@ export default function LiveTunnelView({ tunnel }: { tunnel: Tunnel }) {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-        <StatStrip
-          items={[
-            {
-              label: "Requests",
-              value: total,
-              hint: total >= LOG_LIMIT ? `latest ${LOG_LIMIT}` : undefined,
-            },
-            { label: "Last minute", value: lastMinute, hint: "requests" },
-            {
-              label: "Median latency",
-              value: total ? formatMs(percentile(latencies, 50)) : "—",
-              hint: total ? `95th: ${formatMs(percentile(latencies, 95))}` : undefined,
-            },
-            {
-              label: "Errors",
-              value: total ? `${Math.round((errors / total) * 100)}%` : "—",
-              hint: total ? `${errors} of ${total}` : undefined,
-            },
-          ]}
-        />
-
-        <SignalChart logs={logs} now={now} />
-
-        <section className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-lg border border-line bg-raised/50 [&>div]:p-4">
-          <div>
-            <h2 className="mb-3 text-base font-semibold text-hi">Responses</h2>
-            <div className="mb-3 flex h-1.5 overflow-hidden rounded-full bg-line">
-              {STATUS_ROWS.map((r) =>
-                statusCounts[r.key] ? (
-                  <div
-                    key={r.key}
-                    className={r.bar}
-                    style={{ width: `${(statusCounts[r.key] / total) * 100}%` }}
-                  />
-                ) : null,
-              )}
-            </div>
-            <ul className="space-y-1">
-              {STATUS_ROWS.map((r) => (
-                <li key={r.key} className="flex items-center gap-2 text-sm">
-                  <span className={`h-2 w-2 rounded-[2px] ${r.bar}`} />
-                  <span className="flex-1 text-dim">{r.label}</span>
-                  <span className="tabular text-hi">{statusCounts[r.key]}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <RankList title="Busiest paths" rows={topRoutes} empty="No requests yet." mono />
-          <RankList
-            title="Visitors from"
-            rows={topCountries}
-            empty="Country appears once visitors arrive."
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+          <StatStrip
+            items={[
+              {
+                label: "Requests",
+                value: total,
+                hint: total >= LOG_LIMIT ? `latest ${LOG_LIMIT}` : undefined,
+              },
+              { label: "Last minute", value: lastMinute, hint: "requests" },
+              {
+                label: "Median latency",
+                value: total ? formatMs(percentile(latencies, 50)) : "—",
+                hint: total
+                  ? `95th: ${formatMs(percentile(latencies, 95))}`
+                  : undefined,
+              },
+              {
+                label: "Errors",
+                value: total ? `${Math.round((errors / total) * 100)}%` : "—",
+                hint: total ? `${errors} of ${total}` : undefined,
+              },
+            ]}
           />
-        </section>
 
-        <RequestTable
-          logs={logs}
-          now={now}
-          title="Requests"
-          emptyTitle="Waiting for the first request"
-          emptyHint={
-            isLive
-              ? "Open your public link in a browser and it will show up here instantly."
-              : "Once the link is ready, requests will appear here as they arrive."
-          }
-        />
+          <SignalChart logs={logs} now={now} />
+
+          <section className="grid grid-cols-3 divide-x divide-line overflow-hidden rounded-lg border border-line bg-raised/50 [&>div]:p-4">
+            <div>
+              <h2 className="mb-3 text-base font-semibold text-hi">
+                Responses
+              </h2>
+              <div className="mb-3 flex h-1.5 overflow-hidden rounded-full bg-line">
+                {STATUS_ROWS.map((r) =>
+                  statusCounts[r.key] ? (
+                    <div
+                      key={r.key}
+                      className={r.bar}
+                      style={{
+                        width: `${(statusCounts[r.key] / total) * 100}%`,
+                      }}
+                    />
+                  ) : null,
+                )}
+              </div>
+              <ul className="space-y-1">
+                {STATUS_ROWS.map((r) => (
+                  <li key={r.key} className="flex items-center gap-2 text-sm">
+                    <span className={`h-2 w-2 rounded-[2px] ${r.bar}`} />
+                    <span className="flex-1 text-dim">{r.label}</span>
+                    <span className="tabular text-hi">
+                      {statusCounts[r.key]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <RankList
+              title="Busiest paths"
+              rows={topRoutes}
+              empty="No requests yet."
+              mono
+            />
+            <RankList
+              title="Visitors from"
+              rows={topCountries}
+              empty="Country appears once visitors arrive."
+            />
+          </section>
+
+          <RequestTable
+            logs={logs}
+            now={now}
+            title="Requests"
+            selectedId={selected?.id ?? null}
+            onSelect={(l) =>
+              setSelected((cur) => (cur?.id === l.id ? null : l))
+            }
+            emptyTitle="Waiting for the first request"
+            emptyHint={
+              isLive
+                ? "Open your public link in a browser and it will show up here instantly."
+                : "Once the link is ready, requests will appear here as they arrive."
+            }
+          />
+        </div>
+        {selected && (
+          <RequestDetailPanel
+            tunnel={tunnel}
+            log={selected}
+            canReplay={isLive}
+            onClose={() => setSelected(null)}
+          />
+        )}
       </div>
     </div>
   );

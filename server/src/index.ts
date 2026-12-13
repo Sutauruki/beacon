@@ -2,7 +2,7 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { randomBytes } from "crypto";
-import { eq, desc, inArray } from "drizzle-orm";
+import { and, eq, desc, inArray } from "drizzle-orm";
 import { createLogStream, logFilePath } from "./logging";
 import { processExists, reapOrphanedCloudflared } from "./tunnels/orphans";
 import {
@@ -10,8 +10,9 @@ import {
   startCloudflaredSetup,
 } from "./cloudflared/installer";
 import { getTunnel, startTunnel, stopTunnel, listTunnels } from "./tunnels/manager";
-import { startProxy, stopProxy } from "./proxy/proxy";
-import { db, tunnels, trafficLogs, trafficLogSnapshots } from "./db/client";
+import { getProxyPort, startProxy, stopProxy } from "./proxy/proxy";
+import { replayThroughProxy } from "./replay";
+import { db, tunnels, trafficLogs, trafficLogSnapshots, requestDetails } from "./db/client";
 import { registerClient, broadcast } from "./ws/broadcaster";
 import { startRollupScheduler } from "./jobs/rollup";
 
@@ -271,6 +272,97 @@ fastify.get("/tunnels/:id/logs", async (req, reply) => {
 });
 
 // Frozen last-500 requests for a stopped tunnel — powers the "past analytics" view
+// ── Request details and replay ───────────────────────────────────────────────
+
+function parseHeaders(json: string): Record<string, string | string[]> {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return {};
+  }
+}
+
+async function loadDetails(tunnelId: string, logId: number) {
+  const [row] = await db
+    .select({ log: trafficLogs, details: requestDetails })
+    .from(trafficLogs)
+    .innerJoin(requestDetails, eq(requestDetails.logId, trafficLogs.id))
+    .where(and(eq(trafficLogs.id, logId), eq(trafficLogs.tunnelId, tunnelId)));
+  return row;
+}
+
+fastify.get("/tunnels/:id/logs/:logId", async (req, reply) => {
+  const { id, logId } = req.params as { id: string; logId: string };
+  const row = Number.isInteger(Number(logId)) ? await loadDetails(id, Number(logId)) : undefined;
+  if (!row) {
+    return reply.status(404).send({
+      error: "No details were stored for this request (it is older than 48 hours, or was made before details were captured).",
+    });
+  }
+  const d = row.details;
+  return {
+    log: row.log,
+    request: {
+      headers: parseHeaders(d.requestHeaders),
+      body: d.requestBody,
+      bodySize: d.requestBodySize,
+      bodyTruncated: d.requestBodyTruncated,
+    },
+    response: {
+      headers: parseHeaders(d.responseHeaders),
+      body: d.responseBody,
+      bodySize: d.responseBodySize,
+      bodyTruncated: d.responseBodyTruncated,
+    },
+  };
+});
+
+// Sends the stored request again through the tunnel's local proxy. The custom
+// header forces a CORS preflight, so a web page can't trigger this.
+fastify.post("/tunnels/:id/logs/:logId/replay", async (req, reply) => {
+  if (req.headers["x-beacon-client"] !== "ui") {
+    return reply.status(400).send({ error: "missing client header" });
+  }
+  const { id, logId } = req.params as { id: string; logId: string };
+  const row = Number.isInteger(Number(logId)) ? await loadDetails(id, Number(logId)) : undefined;
+  if (!row) return reply.status(404).send({ error: "No stored details for this request." });
+
+  const proxyPort = getProxyPort(id);
+  if (proxyPort === undefined) {
+    return reply.status(409).send({ error: "This tunnel isn't running, so there is nothing to replay to." });
+  }
+
+  const d = row.details;
+  if (d.requestBodyTruncated) {
+    return reply.status(422).send({
+      error: "The request body was larger than the 64 KB Beacon stores, so it can't be replayed accurately.",
+    });
+  }
+  if (d.requestBodySize > 0 && d.requestBody === null) {
+    return reply.status(422).send({
+      error: "The request body isn't text (or couldn't be read), so Beacon didn't store it and can't replay it.",
+    });
+  }
+  const headers = parseHeaders(d.requestHeaders);
+  if (headers["upgrade"]) {
+    return reply.status(422).send({ error: "WebSocket upgrades can't be replayed." });
+  }
+
+  try {
+    const result = await replayThroughProxy(proxyPort, {
+      method: row.log.method,
+      path: row.log.path,
+      headers,
+      body: d.requestBody,
+    });
+    return result;
+  } catch (err) {
+    return reply.status(502).send({
+      error: `Replay failed: ${err instanceof Error ? err.message : "unknown error"}`,
+    });
+  }
+});
+
 fastify.get("/tunnels/:id/snapshot", async (req, reply) => {
   const { id } = req.params as { id: string };
 

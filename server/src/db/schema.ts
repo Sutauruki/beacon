@@ -77,3 +77,29 @@ export const trafficLogSnapshots = sqliteTable("traffic_log_snapshots", {
   bytesTransferred: integer("bytes_transferred").notNull().default(0),
   snapshotAt: integer("snapshot_at", { mode: "timestamp" }).notNull(), // when this row was frozen — drives the 90-day purge
 });
+
+// ─────────────────────────────────────────────
+// request_details — headers and (text) bodies for a logged request, so the UI
+// can show what actually went through the tunnel and replay it.
+// One row per traffic_logs row; it is deleted together with that row when the
+// raw log ages out (48h), via ON DELETE CASCADE.
+// Bodies are stored only for text-like content (JSON, forms, XML, HTML, plain
+// text) and only up to a size cap; anything else keeps just its size.
+// ─────────────────────────────────────────────
+export const requestDetails = sqliteTable("request_details", {
+  logId: integer("log_id")
+    .primaryKey()
+    .references(() => trafficLogs.id, { onDelete: "cascade" }),
+  requestHeaders: text("request_headers").notNull(), // JSON: { name: string | string[] }
+  requestBody: text("request_body"), // null = not stored (binary, or empty)
+  requestBodySize: integer("request_body_size").notNull().default(0), // real size in bytes
+  requestBodyTruncated: integer("request_body_truncated", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  responseHeaders: text("response_headers").notNull(),
+  responseBody: text("response_body"),
+  responseBodySize: integer("response_body_size").notNull().default(0),
+  responseBodyTruncated: integer("response_body_truncated", { mode: "boolean" })
+    .notNull()
+    .default(false),
+});

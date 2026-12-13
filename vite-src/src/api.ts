@@ -27,6 +27,28 @@ export interface TrafficLog {
   bytesTransferred: number;
 }
 
+/** Everything stored about one request that went through a tunnel. */
+export interface RequestDetails {
+  log: TrafficLog;
+  request: DetailsSide;
+  response: DetailsSide;
+}
+
+export interface DetailsSide {
+  headers: Record<string, string | string[]>;
+  /** null = not stored (binary content, or no body at all) */
+  body: string | null;
+  /** real size on the wire, in bytes */
+  bodySize: number;
+  /** only the first 64 KB were kept */
+  bodyTruncated: boolean;
+}
+
+export interface ReplayResult {
+  statusCode: number;
+  responseTimeMs: number;
+}
+
 export interface CloudflaredStatus {
   state: "ready" | "downloading" | "error";
   percent: number | null;
@@ -91,4 +113,22 @@ export async function createTunnel(port: number): Promise<Tunnel> {
 export async function stopTunnel(id: string): Promise<void> {
   const res = await fetch(`${API_BASE}/tunnels/${id}`, { method: "DELETE" });
   if (!res.ok) throw new Error(await errorMessage(res, "Couldn't stop the tunnel"));
+}
+
+export async function fetchRequestDetails(
+  tunnelId: string,
+  logId: number,
+): Promise<RequestDetails> {
+  const res = await fetch(`${API_BASE}/tunnels/${tunnelId}/logs/${logId}`);
+  if (!res.ok) throw new Error(await errorMessage(res, "Couldn't load the request details"));
+  return res.json();
+}
+
+export async function replayRequest(tunnelId: string, logId: number): Promise<ReplayResult> {
+  const res = await fetch(`${API_BASE}/tunnels/${tunnelId}/logs/${logId}/replay`, {
+    method: "POST",
+    headers: { "X-Beacon-Client": "ui" },
+  });
+  if (!res.ok) throw new Error(await errorMessage(res, "Couldn't replay the request"));
+  return res.json();
 }
