@@ -11,7 +11,7 @@
 ; the fallback here only matters if someone compiles this directly without
 ; going through that script.
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.1.0"
 #endif
 #define MyAppPublisher "Sutauruki"
 #define MyAppURL "https://github.com/sutauruki/beacon"
@@ -119,48 +119,153 @@ begin
     '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
+// State shared with the callback below (Pascal Script callbacks can't take
+// extra arguments, so it communicates through these globals).
+var
+  SetupStepText: String;
+  SetupStepPct: Integer;
+  SetupDoneText: String;
+  SetupEnded: Boolean;
+  SetupExitCode: Integer;
+  SetupErrorText: String;
+
+// Splits "a|b|c" and returns the N-th (0-based) piece.
+function Field(const S: String; N: Integer): String;
+var
+  I, Start, Cur: Integer;
+begin
+  Result := '';
+  Start := 1;
+  Cur := 0;
+  for I := 1 to Length(S) do
+  begin
+    if S[I] = '|' then
+    begin
+      if Cur = N then
+      begin
+        Result := Copy(S, Start, I - Start);
+        Exit;
+      end;
+      Cur := Cur + 1;
+      Start := I + 1;
+    end;
+  end;
+  if Cur = N then
+    Result := Copy(S, Start, Length(S) - Start + 1);
+end;
+
+procedure ShowSetupStatus;
+var
+  Caption: String;
+begin
+  Caption := SetupStepText + ' ..........';
+  if SetupStepPct >= 0 then
+    Caption := Caption + ' ' + IntToStr(SetupStepPct) + '%';
+  WizardForm.StatusLabel.Caption := Caption;
+  if SetupDoneText <> '' then
+    WizardForm.FilenameLabel.Caption := SetupDoneText + ' .......... Done';
+end;
+
+// Called by ExecAndLogOutput once for every line bootstrap.ps1 prints.
+// Only the lines it marks for the installer matter (see -Progress there):
+//   P|overall|step|text   progress      D|text   a step finished
+//   E|code|message        the run finished
+procedure OnSetupLine(const S: String; const Error, FirstLine: Boolean);
+var
+  Line, Tag: String;
+begin
+  Line := Trim(S);
+  Tag := Field(Line, 0);
+  if Tag = 'P' then
+  begin
+    WizardForm.ProgressGauge.Position := StrToIntDef(Field(Line, 1), 0);
+    SetupStepPct := StrToIntDef(Field(Line, 2), -1);
+    SetupStepText := Field(Line, 3);
+    ShowSetupStatus;
+  end
+  else if Tag = 'D' then
+  begin
+    SetupDoneText := Field(Line, 1);
+    ShowSetupStatus;
+  end
+  else if Tag = 'E' then
+  begin
+    SetupEnded := True;
+    SetupExitCode := StrToIntDef(Field(Line, 1), 1);
+    SetupErrorText := Field(Line, 2);
+  end;
+end;
+
+// Runs bootstrap.ps1 with no window at all and shows its progress inside the
+// installer itself:
+//   Downloading Node.js .......... 45%
+//   Node.js .......... Done
+function RunSetupWithProgress(var ErrorText: String): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := False;
+  ErrorText := '';
+  SetupStepText := 'Preparing';
+  SetupStepPct := -1;
+  SetupDoneText := '';
+  SetupEnded := False;
+  SetupExitCode := 1;
+  SetupErrorText := '';
+
+  WizardForm.ProgressGauge.Min := 0;
+  WizardForm.ProgressGauge.Max := 100;
+  WizardForm.ProgressGauge.Position := 0;
+  ShowSetupStatus;
+
+  if not ExecAndLogOutput('powershell.exe',
+       BootstrapParams(' -NonInteractive -Progress'), '', SW_HIDE,
+       ewWaitUntilTerminated, ResultCode, @OnSetupLine) then
+  begin
+    ErrorText := 'Could not start PowerShell: ' + SysErrorMessage(ResultCode);
+    Exit;
+  end;
+
+  if not SetupEnded then
+  begin
+    ErrorText := 'The setup script stopped before finishing (exit code ' +
+      IntToStr(ResultCode) + ').';
+    Exit;
+  end;
+
+  ErrorText := SetupErrorText;
+  Result := (SetupExitCode = 0);
+  if Result then
+  begin
+    WizardForm.ProgressGauge.Position := 100;
+    WizardForm.StatusLabel.Caption := 'Setup complete';
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
-  LogPath: String;
+  ErrorText: String;
 begin
   if CurStep = ssPostInstall then
   begin
-    LogPath := ExpandConstant('{app}\bootstrap.log');
-
     // 1) Silent check. On a typical update Node.js, the server's
     //    dependencies and cloudflared from the previous version are all
-    //    still valid, so there is nothing to download and no PowerShell
-    //    window needs to open at all. (A visible window that opened,
-    //    printed "already installed" and vanished looked like the installer
-    //    "did nothing".)
+    //    still valid, so there is nothing to do.
     WizardForm.StatusLabel.Caption := 'Checking Beacon''s runtime...';
     if Exec('powershell.exe', BootstrapParams(' -CheckOnly'), '', SW_HIDE,
        ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
       Exit;
 
-    // 2) Something is missing or out of date (first install, or an update
-    //    that changed Node / the server's dependencies): run the real
-    //    setup in a visible window so download progress is honest. It
-    //    only does the parts that are actually needed and logs to
-    //    bootstrap.log.
-    WizardForm.StatusLabel.Caption := 'Setting up Beacon''s runtime...';
-    if not Exec('powershell.exe', BootstrapParams(''), '', SW_SHOW,
-       ewWaitUntilTerminated, ResultCode) then
+    // 2) Something is missing or out of date: do just that part, with no
+    //    console window, showing progress inside this window.
+    if not RunSetupWithProgress(ErrorText) then
     begin
       MsgBox(
-        'Could not launch the runtime setup script. Beacon will install, ' +
-        'but won''t work until you run bootstrap.ps1 manually from:' + #13#10 +
-        ExpandConstant('{app}'),
-        mbError, MB_OK
-      );
-    end
-    else if ResultCode <> 0 then
-    begin
-      MsgBox(
-        'Beacon''s runtime setup did not finish successfully (exit code ' +
-        IntToStr(ResultCode) + ').' + #13#10 + #13#10 +
-        'Details were saved to:' + #13#10 + LogPath + #13#10 + #13#10 +
+        'Beacon''s runtime setup did not finish successfully.' + #13#10 + #13#10 +
+        ErrorText + #13#10 + #13#10 +
+        'Details were saved to:' + #13#10 +
+        ExpandConstant('{app}\bootstrap.log') + #13#10 + #13#10 +
         'If it mentions better-sqlite3, install "Desktop development with ' +
         'C++" from Visual Studio Build Tools, then run bootstrap.ps1 from:' + #13#10 +
         ExpandConstant('{app}') + #13#10 + #13#10 +

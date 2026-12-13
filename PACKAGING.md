@@ -361,3 +361,17 @@ need approval.
 
 The signed installer shows **SignPath Foundation** as its publisher. Windows
 SmartScreen may still warn until the file builds reputation.
+
+## Cutting a release
+
+1. Pick the version `X.Y.Z` and set it in **both** `neutralino.config.json` and
+   `server/package.json`. The installer's file name and the in-app version come
+   from `neutralino.config.json`, not from the git tag, so they must agree: the
+   workflow stops the build if the tag doesn't match.
+2. Add the changes to `CHANGELOG.md`, commit, and merge to `main`.
+3. Optional dry run: Actions -> *Build Installers* -> *Run workflow* on the
+   branch. It builds both installers and uploads them as workflow artifacts
+   without creating a Release.
+4. Tag and push: `git tag vX.Y.Z` then `git push origin vX.Y.Z`. The workflow
+   builds Windows and Linux and creates the GitHub Release with both attached
+   (and, once SignPath is enabled, signs the Windows installer first).

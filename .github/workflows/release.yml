@@ -32,6 +32,18 @@ jobs:
         with:
           node-version: 24
 
+      - name: Check the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          app="$(node -p "require('./neutralino.config.json').version")"
+          server="$(node -p "require('./server/package.json').version")"
+          if [ "$tag" != "$app" ] || [ "$tag" != "$server" ]; then
+            echo "::error::Tag v$tag doesn't match neutralino.config.json ($app) and server/package.json ($server). Update both, commit, then tag again."
+            exit 1
+          fi
+
       - name: Install Neutralino CLI
         run: npm install -g @neutralinojs/neu
 
@@ -102,6 +114,18 @@ jobs:
         with:
           node-version: 24
 
+      - name: Check the tag matches the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          app="$(node -p "require('./neutralino.config.json').version")"
+          server="$(node -p "require('./server/package.json').version")"
+          if [ "$tag" != "$app" ] || [ "$tag" != "$server" ]; then
+            echo "::error::Tag v$tag doesn't match neutralino.config.json ($app) and server/package.json ($server). Update both, commit, then tag again."
+            exit 1
+          fi
+
       - name: Install Neutralino CLI
         run: npm install -g @neutralinojs/neu
 
@@ -138,4 +162,14 @@ jobs:
           files: |
             artifacts/beacon-windows/**
             artifacts/beacon-linux/**
+          body: |
+            ## Downloads
+
+            - **Windows:** `Beacon-Setup-<version>.exe`. Run it; it sets up its own Node.js runtime during installation (internet needed once).
+            - **Linux (experimental):** `Beacon-Setup-<version>-<arch>.deb`. Install with `sudo apt install ./Beacon-Setup-*.deb`. Built automatically but not yet tested on real hardware.
+
+            > **Windows SmartScreen:** until the installer is code-signed you may see "Windows protected your PC". Choose **More info**, then **Run anyway**. Free code signing through the SignPath Foundation is being set up.
+
+            Updating over an existing install is supported: Node.js, the server packages and `cloudflared` are reused when they're still current.
+
           generate_release_notes: true

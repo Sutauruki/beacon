@@ -6,7 +6,7 @@
 
 [![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-red)](https://github.com/sponsors/Sutauruki)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6)](#installation)
+[![Platform: Windows | Linux](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D6)](#installation)
 
 </div>
 
@@ -28,17 +28,22 @@ Tools like ngrok are great, but the useful parts — a dashboard, request histor
 - **Full WebSocket support** — the reverse proxy handles `Upgrade` requests properly, so tunneling a dev server with HMR (Next.js, Vite, etc.) just works
 - **History and analytics** — every tunnel's traffic is logged, rolled up over time, and kept queryable long after the tunnel itself is closed
 - **Snapshot on stop** — closing a tunnel freezes its last 500 requests for reference instead of losing them
-- **Runs as a real desktop app** — packaged with [Neutralino.js](https://neutralino.js.org/), not a browser tab you have to keep open
+- **A real desktop app** — a frameless native-feeling window with its own title bar, sidebar and keyboard shortcuts (Ctrl+N new tunnel, Ctrl+1–9 switch tunnel), packaged with [Neutralino.js](https://neutralino.js.org/)
+- **Clean shutdown** — closing Beacon stops its background service and every tunnel; nothing keeps running invisibly
+- **Update-friendly** — updating reuses the Node.js runtime, server packages and `cloudflared` you already have instead of downloading them again
 - **No system Node.js required** — ships its own portable runtime
 
 ## Installation
 
-**[Download the latest release](https://github.com/Sutauruki/beacon/releases)** — two options:
+**[Download the latest release](https://github.com/Sutauruki/beacon/releases)**
 
-- **`Beacon-Setup-*.exe`** (~2.6 MB) — the standard installer. Downloads its Node.js runtime and dependencies on first run, then works fully offline.
-- **`beacon-slim.zip`** — same as above without the installer wrapper. Unzip anywhere, run `bootstrap.ps1` once, then launch `beacon-win_x64.exe`.
+- **Windows — `Beacon-Setup-*.exe`** (small installer). It sets up Beacon's own Node.js runtime and server packages while installing (internet needed once; progress is shown in the installer), and `cloudflared` is downloaded the first time Beacon runs and kept across updates. Updating over an existing install is supported.
+- **Windows portable — `beacon-slim.zip`**: unzip anywhere, run `bootstrap.ps1` once, then launch `beacon-win_x64.exe`.
+- **Linux (experimental) — `Beacon-Setup-*.deb`**: `sudo apt install ./Beacon-Setup-*.deb`. It is built automatically but has not been tested on real hardware yet, so please report problems.
 
-Windows only for now — see [Roadmap](#roadmap).
+> **Windows SmartScreen:** until the installer is code-signed you may see "Windows protected your PC". Choose **More info**, then **Run anyway**. Free code signing through the [SignPath Foundation](#code-signing-policy) is being set up.
+
+macOS isn't supported yet — see [Roadmap](#roadmap).
 
 ## Building from source
 
@@ -76,7 +81,7 @@ See [PACKAGING.md](./PACKAGING.md) for the full architecture behind both build p
 |---|---|
 | Backend | [Fastify](https://fastify.dev/), TypeScript |
 | Database | SQLite via [Drizzle ORM](https://orm.drizzle.team/) |
-| Frontend | React, Vite, [Recharts](https://recharts.org/) |
+| Frontend | React, Vite, Tailwind CSS, [Lucide](https://lucide.dev/) icons |
 | Desktop shell | [Neutralino.js](https://neutralino.js.org/) |
 | Tunneling | [cloudflared](https://github.com/cloudflare/cloudflared) Quick Tunnels |
 
@@ -96,17 +101,22 @@ beacon/
 ├── vite-src/             React frontend + Neutralino entry point
 │   └── src/
 ├── installer/
-│   └── windows/          Windows build scripts: build-portable.ps1 (full
-│                         portable build), setup-node-runtime.ps1, and the
-│                         slim/Inno Setup installer scripts
+│   ├── windows/          Windows build scripts: build-portable.ps1 (full
+│   │                     portable build), setup-node-runtime.ps1, the
+│   │                     slim/Inno Setup installer scripts and bootstrap.ps1
+│   └── linux/            .deb packaging and bootstrap.sh
 └── neutralino.config.json
 ```
 
 ## Roadmap
 
-- [ ] macOS / Linux support (currently Windows-only — portable Node runtime and `cloudflared` binary handling are Windows-specific right now)
+- [ ] Request details and replay: headers and bodies, copy as cURL, re-send a request (handy for webhooks)
+- [ ] QR code for a tunnel's link, for opening it on a phone
+- [ ] Auto-update from GitHub Releases
+- [ ] System tray, run in the background, start with Windows
+- [ ] Light theme and export of the request log
 - [ ] Custom domains for tunnels (beyond Cloudflare's random `trycloudflare.com` URLs)
-- [ ] Request replay from history
+- [ ] macOS support
 
 ## Contributing
 

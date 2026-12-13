@@ -57,6 +57,7 @@ package-lock.json
 !README.md
 !PACKAGING.md
 !CODE_SIGNING.md
+!CHANGELOG.md
 
 *.zip
 
