@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, ExternalLink, Square } from "lucide-react";
+import { Check, Copy, ExternalLink, QrCode, Square } from "lucide-react";
 import {
   fetchTunnelLogs,
   stopTunnel,
@@ -9,6 +9,7 @@ import {
 import { Button, Lamp, StatStrip, tunnelLampState } from "../components/ui";
 import RequestTable from "../components/RequestTable";
 import RequestDetailPanel from "../components/RequestDetailPanel";
+import QrPopover from "../components/QrPopover";
 import SignalChart from "../components/SignalChart";
 import { useToast } from "../components/Toasts";
 import { useLiveLogs } from "../state/tunnels";
@@ -31,6 +32,7 @@ export default function LiveTunnelView({ tunnel }: { tunnel: Tunnel }) {
   const [copied, setCopied] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [selected, setSelected] = useState<TrafficLog | null>(null);
+  const [showQr, setShowQr] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -43,6 +45,7 @@ export default function LiveTunnelView({ tunnel }: { tunnel: Tunnel }) {
   useEffect(() => {
     setLogs([]);
     setSelected(null);
+    setShowQr(false);
     void load();
     const poll = setInterval(load, 15000); // fallback; the socket is the live path
     return () => clearInterval(poll);
@@ -73,13 +76,16 @@ export default function LiveTunnelView({ tunnel }: { tunnel: Tunnel }) {
       if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
         copyUrl();
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "q") {
+        e.preventDefault();
+        if (url) setShowQr((v) => !v);
       } else if (e.key === "Escape") {
         setSelected(null);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [copyUrl]);
+  }, [copyUrl, url]);
 
   async function handleStop() {
     setStopping(true);
@@ -159,6 +165,21 @@ export default function LiveTunnelView({ tunnel }: { tunnel: Tunnel }) {
             <ExternalLink size={14} />
             Open
           </Button>
+          <div className="relative">
+            <Button
+              data-qr-toggle
+              onClick={() => setShowQr((v) => !v)}
+              disabled={!url}
+              title="Show a QR code to open the link on your phone (Ctrl Shift Q)"
+              className="h-9"
+            >
+              <QrCode size={14} />
+              QR code
+            </Button>
+            {showQr && url && (
+              <QrPopover url={url} onClose={() => setShowQr(false)} />
+            )}
+          </div>
         </div>
       </div>
 

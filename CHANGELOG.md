@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **QR code for the tunnel link** (Ctrl+Shift+Q): scan it to open the tunnel on your phone. It is drawn inside the app, so it works offline.
+- **Build id in the status bar:** builds from GitHub Actions show the commit they were made from, next to the version, so you can tell which build you're running.
 - **Request inspector:** click any request in a live tunnel to see its headers and body (request and response), copy it as a cURL command, or replay it to your app. Sensitive header values (Authorization, cookies, API keys) are hidden until you choose to show them. Bodies are stored locally for 48 hours, only for text content and up to 64 KB.
 
 ## 1.1.0
