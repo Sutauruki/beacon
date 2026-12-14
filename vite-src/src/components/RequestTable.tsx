@@ -18,6 +18,8 @@ export default function RequestTable({
   emptyTitle,
   emptyHint,
   now,
+  selectedId,
+  onSelect,
 }: {
   logs: TrafficLog[];
   title: string;
@@ -25,6 +27,9 @@ export default function RequestTable({
   emptyHint: string;
   /** current time, so rows that just arrived can flash once */
   now?: number;
+  /** when given, rows are clickable (used to open the request details) */
+  selectedId?: number | null;
+  onSelect?: (log: TrafficLog) => void;
 }) {
   const [query, setQuery] = useState("");
 
@@ -94,7 +99,18 @@ export default function RequestTable({
               return (
                 <tr
                   key={l.id}
-                  className={`border-b border-line/60 last:border-b-0 hover:bg-hover/60 ${
+                  onClick={
+                    onSelect
+                      ? () => {
+                          // dragging to copy text from a row shouldn't open it
+                          if (window.getSelection()?.toString()) return;
+                          onSelect(l);
+                        }
+                      : undefined
+                  }
+                  className={`border-b border-line/60 last:border-b-0 ${
+                    onSelect ? "cursor-pointer" : ""
+                  } ${selectedId === l.id ? "bg-hover" : "hover:bg-hover/60"} ${
                     fresh ? "animate-row-in" : ""
                   }`}
                 >

@@ -1,12 +1,14 @@
 import http from "http";
 import net from "net";
 import geoip from "geoip-lite";
-import { db, trafficLogs } from "../db/client";
+import { db, requestDetails, trafficLogs } from "../db/client";
+import { BodyCapture, toStoredBody } from "./capture";
 import { broadcast } from "../ws/broadcaster";
 
 interface RunningProxy {
   server: http.Server;
   tunnelId: string;
+  port: number;
 }
 
 const proxies = new Map<string, RunningProxy>();
@@ -50,6 +52,8 @@ export async function startProxy(
 
   const server = http.createServer(async (clientReq, clientRes) => {
     const startTime = Date.now();
+    const requestCapture = new BodyCapture();
+    const responseCapture = new BodyCapture();
 
     // Visitor's connection resetting mid-request (ECONNRESET etc.) is
     // normal over a tunnel -- without this handler it's an unhandled
@@ -85,6 +89,7 @@ export async function startProxy(
           let bytesTransferred = 0;
           proxyRes.on("data", (chunk: Buffer) => {
             bytesTransferred += chunk.length;
+            responseCapture.add(chunk);
           });
           proxyRes.on("error", () => clientRes.destroy());
           proxyRes.pipe(clientRes);
@@ -105,6 +110,17 @@ export async function startProxy(
 
             const geo = visitorIp ? geoip.lookup(visitorIp) : null;
 
+            const reqBody = toStoredBody(
+              requestCapture,
+              clientReq.headers["content-type"],
+              clientReq.headers["content-encoding"],
+            );
+            const resBody = toStoredBody(
+              responseCapture,
+              proxyRes.headers["content-type"],
+              proxyRes.headers["content-encoding"],
+            );
+
             db.insert(trafficLogs)
               .values({
                 tunnelId,
@@ -118,7 +134,25 @@ export async function startProxy(
                 bytesTransferred,
               })
               .returning()
-              .then(([log]) => broadcast({ type: "log", tunnelId, log }))
+              .then(async ([log]) => {
+                try {
+                  await db.insert(requestDetails).values({
+                    logId: log.id,
+                    requestHeaders: JSON.stringify(clientReq.headers),
+                    requestBody: reqBody.text,
+                    requestBodySize: reqBody.size,
+                    requestBodyTruncated: reqBody.truncated,
+                    responseHeaders: JSON.stringify(proxyRes.headers),
+                    responseBody: resBody.text,
+                    responseBodySize: resBody.size,
+                    responseBodyTruncated: resBody.truncated,
+                  });
+                } catch (err) {
+                  // The request is still logged; it just won't have details.
+                  console.error("Failed to store request details:", err);
+                }
+                broadcast({ type: "log", tunnelId, log });
+              })
               .catch((err) => console.error("Failed to log request:", err));
           });
         },
@@ -135,6 +169,10 @@ export async function startProxy(
         clientRes.end("Bad Gateway — local app unreachable");
       });
 
+      // Attached here, at the same moment the body starts flowing: a 'data'
+      // listener added earlier (before the upstream probe above) would switch
+      // the stream on and the first chunks would be lost.
+      clientReq.on("data", (chunk: Buffer) => requestCapture.add(chunk));
       clientReq.pipe(proxyReq);
     }
   });
@@ -215,8 +253,13 @@ export async function startProxy(
     `Proxy for tunnel ${tunnelId} listening on 127.0.0.1:${proxyPort}`,
   );
 
-  proxies.set(tunnelId, { server, tunnelId });
+  proxies.set(tunnelId, { server, tunnelId, port: proxyPort });
   return proxyPort;
+}
+
+/** Port of a running tunnel's local proxy (used to replay requests through it). */
+export function getProxyPort(tunnelId: string): number | undefined {
+  return proxies.get(tunnelId)?.port;
 }
 
 export function stopProxy(tunnelId: string): void {

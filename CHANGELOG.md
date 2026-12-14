@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Request inspector:** click any request in a live tunnel to see its headers and body (request and response), copy it as a cURL command, or replay it to your app. Sensitive header values (Authorization, cookies, API keys) are hidden until you choose to show them. Bodies are stored locally for 48 hours, only for text content and up to 64 KB.
+
 ## 1.1.0
 
 The first release with the new desktop UI, installer progress, clean shutdown and Linux packaging. (Earlier tags v1.0.0 to v1.0.3 were the Windows-only builds.)
