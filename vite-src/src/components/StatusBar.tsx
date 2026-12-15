@@ -1,4 +1,5 @@
 import type { CloudflaredStatus } from "../api";
+import type { ReleaseInfo } from "../lib/update";
 import { Lamp } from "./ui";
 
 declare const NL_APPVERSION: string | undefined;
@@ -8,11 +9,16 @@ export default function StatusBar({
   activeCount,
   ready,
   setup,
+  updateAvailable,
+  onOpenAbout,
 }: {
   connected: boolean;
   activeCount: number;
   ready: boolean;
   setup?: CloudflaredStatus | null;
+  /** newer release the user hasn't skipped */
+  updateAvailable?: ReleaseInfo | null;
+  onOpenAbout?: () => void;
 }) {
   const version = typeof NL_APPVERSION !== "undefined" ? NL_APPVERSION : null;
   return (
@@ -36,12 +42,24 @@ export default function StatusBar({
         </span>
       )}
       <span className="flex-1" />
-      {(version || __BUILD_ID__ !== "dev") && (
-        <span className="tabular text-faint" title="Version and build">
-          {version ? `v${version}` : ""}
-          {__BUILD_ID__ !== "dev" ? ` (${__BUILD_ID__})` : ""}
-        </span>
+      {updateAvailable && (
+        <button
+          onClick={onOpenAbout}
+          className="rounded px-1.5 text-lamp transition-colors hover:bg-hover"
+          title="A newer version of Beacon is available"
+        >
+          Update available: v{updateAvailable.version}
+        </button>
       )}
+      <button
+        onClick={onOpenAbout}
+        disabled={!onOpenAbout}
+        className="tabular rounded px-1.5 text-faint transition-colors enabled:hover:bg-hover enabled:hover:text-dim"
+        title="About Beacon and updates"
+      >
+        {version ? `v${version}` : "About"}
+        {__BUILD_ID__ !== "dev" ? ` (${__BUILD_ID__})` : ""}
+      </button>
     </footer>
   );
 }

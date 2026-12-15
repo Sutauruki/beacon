@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Update notice:** Beacon checks GitHub Releases shortly after it starts and every few hours, and shows "Update available" in the status bar when there is a newer version. Click it (or the version number) for the release notes and a download button for your installer. It never installs anything by itself. You can skip a version, check by hand, or turn the automatic check off in the About dialog.
 - **QR code for the tunnel link** (Ctrl+Shift+Q): scan it to open the tunnel on your phone. It is drawn inside the app, so it works offline.
 - **Build id in the status bar:** builds from GitHub Actions show the commit they were made from, next to the version, so you can tell which build you're running.
 - **Request inspector:** click any request in a live tunnel to see its headers and body (request and response), copy it as a cURL command, or replay it to your app. Sensitive header values (Authorization, cookies, API keys) are hidden until you choose to show them. Bodies are stored locally for 48 hours, only for text content and up to 64 KB.

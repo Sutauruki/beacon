@@ -40,6 +40,11 @@ Beacon only makes network connections that are part of what it does:
 - **The first time it runs:** it downloads `cloudflared` from
   [Cloudflare's GitHub releases](https://github.com/cloudflare/cloudflared/releases).
   It is kept for later versions and only downloaded again if it is missing.
+- **While it is running:** it asks GitHub (`api.github.com`) for the latest
+  release shortly after it starts and every few hours, to tell you when an update
+  is available. Nothing but the usual request details (such as your IP address)
+  is sent, and Beacon never downloads or installs an update by itself. You can turn
+  this off in the About dialog (click the version number in the status bar).
 - **When you start a tunnel:** `cloudflared` connects to Cloudflare to create a
   public `trycloudflare.com` address for the local port you chose. Anyone with
   that address can reach that port, through Cloudflare, until you stop the
