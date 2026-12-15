@@ -11,6 +11,8 @@ import NewTunnelView from "./views/NewTunnelView";
 import LiveTunnelView from "./views/LiveTunnelView";
 import StoppedTunnelView from "./views/StoppedTunnelView";
 import HistoryView from "./views/HistoryView";
+import AboutDialog from "./components/AboutDialog";
+import { useUpdates } from "./state/updates";
 
 type Selection =
   | { kind: "new" }
@@ -119,6 +121,8 @@ function Main() {
   const { tunnels, loaded, connected, setup } = useTunnels();
   const [sel, setSel] = useState<Selection>({ kind: "new" });
   const [offline, setOffline] = useState(!navigator.onLine);
+  const update = useUpdates();
+  const [aboutOpen, setAboutOpen] = useState(false);
   const initialised = useRef(false);
 
   const active = tunnels
@@ -208,7 +212,15 @@ function Main() {
         />
         <main className="flex min-w-0 flex-1 flex-col bg-canvas">{view}</main>
       </div>
-      <StatusBar connected={connected} activeCount={active.length} ready setup={setup} />
+      <StatusBar
+        connected={connected}
+        activeCount={active.length}
+        ready
+        setup={setup}
+        updateAvailable={update.pending}
+        onOpenAbout={() => setAboutOpen(true)}
+      />
+      {aboutOpen && <AboutDialog update={update} onClose={() => setAboutOpen(false)} />}
     </>
   );
 }

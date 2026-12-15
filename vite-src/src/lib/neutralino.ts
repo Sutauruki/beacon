@@ -58,8 +58,15 @@ export const makeDraggable = (elementId: string) =>
 export const releaseDraggable = (elementId: string) =>
   safe(() => Neutralino.window.unsetDraggableRegion(elementId), undefined);
 
-/** Open a URL in the user's default browser (falls back to a new tab). */
+declare const NL_PORT: string | undefined;
+
+/** Open a URL in the user's default browser. Outside the Neutralino window
+ *  (plain browser during development) there is no app to ask, so open a tab. */
 export async function openExternal(url: string): Promise<void> {
+  if (typeof NL_PORT === "undefined") {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
   try {
     await Neutralino.os.open(url);
   } catch {
