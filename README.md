@@ -112,7 +112,7 @@ beacon/
 ## Roadmap
 
 - [x] Request details and replay: headers and bodies, copy as cURL, re-send a request (handy for webhooks)
-- [ ] QR code for a tunnel's link, for opening it on a phone
+- [x] QR code for a tunnel's link, for opening it on a phone
 - [ ] Auto-update from GitHub Releases
 - [ ] System tray, run in the background, start with Windows
 - [ ] Light theme and export of the request log

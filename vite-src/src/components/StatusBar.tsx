@@ -36,7 +36,12 @@ export default function StatusBar({
         </span>
       )}
       <span className="flex-1" />
-      {version && <span className="tabular text-faint">v{version}</span>}
+      {(version || __BUILD_ID__ !== "dev") && (
+        <span className="tabular text-faint" title="Version and build">
+          {version ? `v${version}` : ""}
+          {__BUILD_ID__ !== "dev" ? ` (${__BUILD_ID__})` : ""}
+        </span>
+      )}
     </footer>
   );
 }
