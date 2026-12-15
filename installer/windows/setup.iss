@@ -11,7 +11,7 @@
 ; the fallback here only matters if someone compiles this directly without
 ; going through that script.
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.0"
+  #define MyAppVersion "1.2.0"
 #endif
 #define MyAppPublisher "Sutauruki"
 #define MyAppURL "https://github.com/sutauruki/beacon"
